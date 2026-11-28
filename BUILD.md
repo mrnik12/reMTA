@@ -1,0 +1,23 @@
+# Build reMTA
+
+The verified environment is Ubuntu 24.04 on WSL 1 with GNU Make, Python 3 and the existing Theos installation at `/opt/theos`, including its ARMv7 toolchain and `iPhoneOS6.1.sdk`.
+
+```sh
+make package FINALPACKAGE=1
+make ipa FINALPACKAGE=1
+```
+
+Run the commands from this directory on a Linux filesystem. On WSL, clone under `~/` so the DEB staging directory has Linux permissions. Set `THEOS=/path/to/theos` on the command line if your installation lives elsewhere. The DEB is written to `packages/` and the ad hoc-signed IPA to `reMTA.ipa`. The builds use the iOS 6.1 SDK and deploy to iOS 6.0.
+
+To refresh the bundled indexes, pass the static GTFS ZIP and the station-complex JSON export to `python3 build_catalog.py gtfs_subway.zip station-complexes.json Resources`.
+Then run `python3 build_transit_map.py gtfs_subway.zip service-lines.geojson Resources` with the service-line GeoJSON export.
+
+To regenerate the shoreline, pass the shoreline-clipped [NYC borough GeoJSON](https://data.nyc.gov/City-Government/Borough-Boundaries/gthc-hcne) and the [U.S. Census cartographic county ZIP at 1:500,000 scale](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) to `python3 build_shoreline.py boroughs.geojson counties.zip Resources/TransitShoreline.plist`.
+
+Street and building outlines are from NYC Open Data. Run `python3 build_street_context.py roads.json buildings.json Resources/TransitStreetContext.plist` with geometry-only JSON from [NYC Street Centerline](https://data.cityofnewyork.us/d/inkn-q76z) (filter `rw_type = 1`) and [NYC Building Footprints](https://data.cityofnewyork.us/d/5zhs-2jue) (filter `shape_area >= 1200`).
+
+If the shoreline changes, regenerate its GPU mesh with `python3 build_shoreline_mesh.py Resources/TransitShoreline.plist Resources/TransitShorelineMesh.bin`. The generator uses NumPy, Shapely and mapbox-earcut at build time.
+
+The bundle includes `Default@2x.png` and `Default-568h@2x.png` for the original Retina and taller iPhone 5 displays. [Apple’s legacy launch image reference](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/iPhoneOSKeys.html#//apple_ref/doc/uid/TP40009252-SW25)
+
+For live bus arrivals, see [the Bus Time relay setup](bus-relay/README.md).
