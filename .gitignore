@@ -1,0 +1,9 @@
+/.theos/
+/packages/
+*.ipa
+*.deb
+__pycache__/
+.DS_Store
+.wrangler/
+.dev.vars*
+.env*

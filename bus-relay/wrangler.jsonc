@@ -1,0 +1,19 @@
+{
+  "name": "remta-bus-arrivals",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ratelimits": [
+    {
+      "name": "BUS_ARRIVAL_REQUESTS",
+      "namespace_id": "1001",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "BUS_UPSTREAM_REQUESTS",
+      "namespace_id": "1002",
+      "simple": { "limit": 90, "period": 60 }
+    }
+  ]
+}
