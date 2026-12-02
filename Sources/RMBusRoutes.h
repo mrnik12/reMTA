@@ -22,11 +22,16 @@ typedef struct {
 
 @interface RMBusMapStop : MKPointAnnotation
 @property (nonatomic, copy) NSArray *stop;
+@property (nonatomic, copy) NSDictionary *focusedDirection;
 - (NSArray *)routeDirections;
 @end
 
+@class UIImage;
+UIImage *RMBusRouteBadgeImage(RMBusRoute *route);
 NSArray *RMBusRoutes(void);
+NSString *RMBusTravelDirection(RMBusRoute *route, NSDictionary *group, NSString *stopID);
 NSArray *RMBusNearbyStops(MKMapRect area);
+NSArray *RMBusNearbyStopsIncluding(MKMapRect area, NSSet *stopIDs);
 NSData *RMBusMapPoints(void);
 NSArray *RMBusMapRoutesInDrawOrder(void);
 RMBusMapRange RMBusMapColorRange(NSUInteger color);

@@ -1,5 +1,6 @@
 #import "RMAppDelegate.h"
 #import "RMBusViewController.h"
+#import "RMMoreViewController.h"
 #import "RMPlaceholderViewController.h"
 #import "RMStatusViewController.h"
 #import "RMSubwayViewController.h"
@@ -23,7 +24,7 @@
     RMBusViewController *bus = [[RMBusViewController alloc] init];
     RMStatusViewController *status = [[RMStatusViewController alloc] init];
     RMPlaceholderViewController *trip = [[RMPlaceholderViewController alloc] initWithTitle:@"Plan Trip"];
-    RMPlaceholderViewController *more = [[RMPlaceholderViewController alloc] initWithTitle:@"More"];
+    RMMoreViewController *more = [[RMMoreViewController alloc] init];
 
     UINavigationController *moreNavigation = [[UINavigationController alloc] initWithRootViewController:more];
     moreNavigation.tabBarItem = [[UITabBarItem alloc] initWithTabBarSystemItem:UITabBarSystemItemMore tag:0];

@@ -1,10 +1,11 @@
 #import "RMRouteFavorites.h"
+#import "RMRouteBulletsView.h"
 
 static NSString *const RMFavoriteRoutesKey = @"RMStatusFavoriteRoutes";
 
 NSString *RMSubwayFavoriteID(NSString *routeID)
 {
-    return [@"subway:" stringByAppendingString:routeID];
+    return [@"subway:" stringByAppendingString:RMSubwayBaseLine(routeID)];
 }
 
 NSString *RMBusFavoriteID(NSString *routeID)
@@ -14,7 +15,12 @@ NSString *RMBusFavoriteID(NSString *routeID)
 
 NSArray *RMFavoriteRoutes(void)
 {
-    return [[NSUserDefaults standardUserDefaults] stringArrayForKey:RMFavoriteRoutesKey] ?: @[];
+    NSArray *saved = [[NSUserDefaults standardUserDefaults] stringArrayForKey:RMFavoriteRoutesKey];
+    NSMutableOrderedSet *favorites = [NSMutableOrderedSet orderedSetWithCapacity:saved.count];
+    for (NSString *key in saved) {
+        [favorites addObject:[key hasPrefix:@"subway:"] ? RMSubwayFavoriteID([key substringFromIndex:7]) : key];
+    }
+    return favorites.array;
 }
 
 void RMToggleFavoriteRoute(NSString *favoriteID)
@@ -26,4 +32,23 @@ void RMToggleFavoriteRoute(NSString *favoriteID)
         [favorites addObject:favoriteID];
     }
     [[NSUserDefaults standardUserDefaults] setObject:favorites forKey:RMFavoriteRoutesKey];
+}
+
+static NSString *const RMFavoriteSubwayStationsKey = @"RMFavoriteSubwayStations";
+
+NSSet *RMFavoriteSubwayStations(void)
+{
+    NSArray *ids = [[NSUserDefaults standardUserDefaults] arrayForKey:RMFavoriteSubwayStationsKey];
+    return [NSSet setWithArray:ids ?: @[]];
+}
+
+void RMToggleFavoriteSubwayStation(NSString *complexID)
+{
+    NSMutableSet *ids = [RMFavoriteSubwayStations() mutableCopy];
+    if ([ids containsObject:complexID]) {
+        [ids removeObject:complexID];
+    } else {
+        [ids addObject:complexID];
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:ids.allObjects forKey:RMFavoriteSubwayStationsKey];
 }

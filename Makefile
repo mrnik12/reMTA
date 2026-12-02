@@ -5,7 +5,7 @@ TARGET = iphone:clang:6.1:6.0
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = reMTA
-reMTA_FILES = Sources/main.m Sources/RMAppDelegate.m Sources/RMSubwayViewController.m Sources/RMGTFSRealtime.c \
+reMTA_FILES = Sources/main.m Sources/RMAppDelegate.m Sources/RMMoreViewController.m Sources/RMSubwayViewController.m Sources/RMGTFSRealtime.c \
 	Sources/RMSubwayStation.m Sources/RMLiveSubwayFeed.m Sources/RMRouteBulletsView.m \
 	Sources/RMStationDetailsViewController.m Sources/RMStationListCell.m Sources/RMStationSearchViewController.m \
 	Sources/RMSubwayJourney.m Sources/RMSubwayJourneyViewController.m Sources/RMTransitMap.m Sources/RMTransitMapView.m Sources/RMTransitRouteView.m \

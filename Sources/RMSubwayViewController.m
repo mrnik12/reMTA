@@ -9,8 +9,62 @@
 #import "RMMapLocation.h"
 
 #import "RMMapDrawer.h"
+#import "RMRouteFavorites.h"
 
 enum { RMNearbyStationLimit = 5 };
+
+@interface RMFavoriteStationsController : UITableViewController
+@end
+
+@implementation RMFavoriteStationsController {
+    NSArray *_stations;
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    NSSet *favorites = RMFavoriteSubwayStations();
+    NSMutableArray *stations = [NSMutableArray array];
+    for (RMSubwayStation *station in RMSubwayStations()) {
+        if ([favorites containsObject:station.complexID]) {
+            [stations addObject:station];
+        }
+    }
+    _stations = [stations copy];
+    [self.tableView reloadData];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
+{
+    return MAX(1, _stations.count);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path
+{
+    if (!_stations.count) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.textLabel.text = @"No favorite stations yet";
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        return cell;
+    }
+    RMStationListCell *cell = (RMStationListCell *)[tableView dequeueReusableCellWithIdentifier:@"FavoriteStation"];
+    if (!cell) {
+        cell = [[RMStationListCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"FavoriteStation"];
+    }
+    [cell displayStation:_stations[path.row] showBorough:YES];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path
+{
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    if (_stations.count) {
+        RMStationDetailsViewController *details = [[RMStationDetailsViewController alloc] initWithStation:_stations[path.row]];
+        [self.navigationController pushViewController:details animated:YES];
+    }
+}
+
+@end
 
 @interface RMSubwayViewController () <RMTransitMapViewDelegate, UITableViewDataSource,
                                       UITableViewDelegate, UIGestureRecognizerDelegate>
@@ -62,6 +116,11 @@ enum { RMNearbyStationLimit = 5 };
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
         target:self action:@selector(searchStations)];
     self.navigationItem.rightBarButtonItem.accessibilityLabel = @"Search subway stations";
+    UIBarButtonItem *favorites = [[UIBarButtonItem alloc] initWithTitle:@"★" style:UIBarButtonItemStyleBordered
+        target:self action:@selector(showFavoriteStations)];
+    favorites.width = 30.0;
+    favorites.accessibilityLabel = @"Favorite subway stations";
+    self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem, favorites];
     self.mapView = [[RMTransitMapView alloc] initWithFrame:(CGRect){0}];
     self.mapView.delegate = self;
     self.mapView.stationCandidates = self.focusedStations ?: RMSubwayStations();
@@ -149,6 +208,7 @@ enum { RMNearbyStationLimit = 5 };
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
+    [self updateStationsForMap];
     [self startLocatingAtLaunch];
     if (self.fitTransitOnAppear) {
         self.fitTransitOnAppear = NO;
@@ -179,7 +239,8 @@ enum { RMNearbyStationLimit = 5 };
 
 - (void)startLocatingAtLaunch
 {
-    if (!self.attemptedStartupLocation) {
+    if (!self.attemptedStartupLocation && [CLLocationManager locationServicesEnabled] &&
+        [CLLocationManager authorizationStatus] == kCLAuthorizationStatusAuthorized) {
         self.attemptedStartupLocation = YES;
         [self requestLocationForRecenter:NO];
     }
@@ -202,7 +263,7 @@ enum { RMNearbyStationLimit = 5 };
         self.locationRequest = [[RMMapLocationRequest alloc] init];
     }
     __weak RMSubwayViewController *weakSelf = self;
-    [self.locationRequest startUsingCachedLocation:recenter completion:^(CLLocation *fix, NSString *message) {
+    [self.locationRequest startUsingCachedLocation:YES completion:^(CLLocation *fix, NSString *message) {
         RMSubwayViewController *controller = weakSelf;
         BOOL requested = controller.recenterRequested;
         controller.recenterRequested = NO;
@@ -398,6 +459,14 @@ enum { RMNearbyStationLimit = 5 };
                edgePadding:UIEdgeInsetsMake(40.0, 28.0, 24.0 + coveredMapHeight, 28.0)];
 }
 
+- (void)showFavoriteStations
+{
+    self.interactedWithMap = YES;
+    RMFavoriteStationsController *favorites = [[RMFavoriteStationsController alloc] initWithStyle:UITableViewStylePlain];
+    favorites.title = @"Favorite Stations";
+    [self.navigationController pushViewController:favorites animated:YES];
+}
+
 - (void)searchStations
 {
     self.interactedWithMap = YES;
@@ -472,10 +541,18 @@ static double RMStationDistanceSquared(RMSubwayStation *station, CLLocationCoord
     double distances[RMNearbyStationLimit];
     NSUInteger count = 0;
     const double maximumDistanceSquared = 0.012 * 0.012; // About 1.3 km at NYC latitude.
+    NSSet *favorites = RMFavoriteSubwayStations();
     // Keep a small sorted list in one pass when the camera settles.
     for (NSUInteger index = 0; index < candidates.count; index++) {
-        double distance = RMStationDistanceSquared(candidates[index], focus);
-        if (distance > maximumDistanceSquared || (count == RMNearbyStationLimit && distance >= distances[count - 1])) {
+        RMSubwayStation *station = candidates[index];
+        double distance = RMStationDistanceSquared(station, focus);
+        if (distance > maximumDistanceSquared) {
+            continue;
+        }
+        if ([favorites containsObject:station.complexID]) {
+            distance -= maximumDistanceSquared + 1.0;
+        }
+        if (count == RMNearbyStationLimit && distance >= distances[count - 1]) {
             continue;
         }
         NSUInteger insertion = MIN(count, RMNearbyStationLimit - 1);

@@ -59,6 +59,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
 @interface RMStatusViewController ()
 @property (nonatomic, strong) UISegmentedControl *segments;
 @property (nonatomic, copy) NSArray *subwayLines;
+@property (nonatomic, copy) NSArray *subwayColorGroups;
 @property (nonatomic, copy) NSArray *busRoutes;
 @property (nonatomic, strong) RMStatusAlertState *subwayAlerts;
 @property (nonatomic, strong) RMStatusAlertState *busAlerts;
@@ -146,6 +147,19 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
             break;
     }
     self.subwayLines = lines;
+    NSMutableArray *groups = [NSMutableArray array];
+    NSMutableDictionary *groupsByColor = [NSMutableDictionary dictionary];
+    for (RMTransitLine *line in lines) {
+        NSNumber *color = @(line.colorIndex);
+        NSMutableArray *group = groupsByColor[color];
+        if (!group) {
+            group = [NSMutableArray array];
+            groupsByColor[color] = group;
+            [groups addObject:group];
+        }
+        [group addObject:line];
+    }
+    self.subwayColorGroups = groups;
     self.busRoutes = routes;
     BOOL hasRoutes = lines.count || routes.count;
     if (hasRoutes && !self.refreshControl) {
@@ -225,17 +239,20 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
 {
-    return self.subwayLines.count && self.busRoutes.count ? 2 : 1;
+    return MAX(1, self.subwayColorGroups.count + (self.busRoutes.count > 0));
 }
 
 - (BOOL)isBusSection:(NSInteger)section
 {
-    return self.busRoutes.count && (!self.subwayLines.count || section > 0);
+    return self.busRoutes.count && (NSUInteger)section == self.subwayColorGroups.count;
 }
 
 - (NSArray *)routesInSection:(NSInteger)section
 {
-    return [self isBusSection:section] ? self.busRoutes : self.subwayLines;
+    if ([self isBusSection:section]) {
+        return self.busRoutes;
+    }
+    return (NSUInteger)section < self.subwayColorGroups.count ? self.subwayColorGroups[section] : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
@@ -243,7 +260,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     if (self.segments.selectedSegmentIndex != RMStatusFavorites || ![self routesInSection:section].count) {
         return nil;
     }
-    return [self isBusSection:section] ? @"Bus" : @"Subway";
+    return [self isBusSection:section] ? @"Bus" : section == 0 ? @"Subway" : nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -265,15 +282,16 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
         cell.detailTextLabel.text = favorites ? @"Open a route to add it to Favorites." : nil;
         return cell;
     }
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"StatusLine"];
+    BOOL bus = [self isBusSection:indexPath.section];
+    NSString *identifier = bus ? @"StatusBus" : @"StatusLine";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
     if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"StatusLine"];
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.textLabel.font = [UIFont boldSystemFontOfSize:15.0];
         cell.textLabel.adjustsFontSizeToFitWidth = YES;
     }
-    BOOL bus = [self isBusSection:indexPath.section];
     RMStatusAlertState *state = bus ? self.busAlerts : self.subwayAlerts;
     NSString *routeID;
     NSString *code;
@@ -283,7 +301,8 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
         RMBusRoute *route = routes[indexPath.row];
         routeID = route.routeID;
         code = route.code;
-        name = [NSString stringWithFormat:@"%@ %@", code, route.name];
+        name = route.name;
+        image = RMBusRouteBadgeImage(route);
     } else {
         RMTransitLine *line = routes[indexPath.row];
         routeID = line.routeID;
@@ -301,8 +320,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     cell.imageView.image = image;
     cell.textLabel.text = name;
     cell.detailTextLabel.text = status;
-    cell.accessibilityLabel = bus ? [NSString stringWithFormat:@"%@, %@", name, status] :
-        [NSString stringWithFormat:@"%@, %@, %@", code, name, status];
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", code, name, status];
     return cell;
 }
 

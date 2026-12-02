@@ -1,5 +1,6 @@
 #import "RMSubwayAlerts.h"
 #import "RMBusRoutes.h"
+#import "RMRouteBulletsView.h"
 #import "RMSubwayStation.h"
 #import "RMTransitMap.h"
 #import <dispatch/dispatch.h>
@@ -217,15 +218,19 @@ static void RMAddAlertRoutes(NSMutableSet *matches, NSDictionary *selector, NSSe
         route = @"SI";
     }
     if (route.length && ![route isEqualToString:@"S"]) {
-        if ([routeIDs containsObject:route]) {
-            [matches addObject:route];
+        NSString *base = RMSubwayBaseLine(route);
+        if ([routeIDs containsObject:base]) {
+            [matches addObject:base];
         }
         return;
     }
     // A stop-only notice applies to services at that stop. The generic S is shared by the three shuttles.
     NSArray *candidates = route.length ? @[@"GS", @"FS", @"H"] : [routeIDs allObjects];
     for (NSString *candidate in candidates) {
-        if (!stop.length || RMAlertRouteServesStop(candidate, stop)) {
+        NSString *express = [candidate stringByAppendingString:@"X"];
+        BOOL hasExpress = ![RMSubwayBaseLine(express) isEqualToString:express];
+        if (!stop.length || RMAlertRouteServesStop(candidate, stop) ||
+            (hasExpress && RMAlertRouteServesStop(express, stop))) {
             [matches addObject:candidate];
         }
     }

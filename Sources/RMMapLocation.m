@@ -110,9 +110,10 @@ static NSString *const RMLocationUnavailableMessage = @"Your location is unavail
 @interface RMMapLocationRequest () <CLLocationManagerDelegate>
 @end
 
+static CLLocation *RMLastMapLocation;
+
 @implementation RMMapLocationRequest {
     CLLocationManager *_manager;
-    CLLocation *_lastLocation;
     void (^_completion)(CLLocation *, NSString *);
 }
 
@@ -125,9 +126,9 @@ static NSString *const RMLocationUnavailableMessage = @"Your location is unavail
         [self finishWithFix:nil message:RMLocationPermissionMessage];
         return;
     }
-    if (useCache && status == kCLAuthorizationStatusAuthorized && _lastLocation &&
-        fabs([_lastLocation.timestamp timeIntervalSinceNow]) <= 15.0) {
-        [self finishWithFix:_lastLocation message:nil];
+    if (useCache && status == kCLAuthorizationStatusAuthorized && RMLastMapLocation &&
+        fabs([RMLastMapLocation.timestamp timeIntervalSinceNow]) <= 60.0) {
+        [self finishWithFix:RMLastMapLocation message:nil];
         return;
     }
     if (!_manager) {
@@ -197,8 +198,9 @@ static NSString *const RMLocationUnavailableMessage = @"Your location is unavail
         fabs([fix.timestamp timeIntervalSinceNow]) > 30.0 || !CLLocationCoordinate2DIsValid(fix.coordinate)) {
         return;
     }
-    _lastLocation = fix;
+    RMLastMapLocation = fix;
     [self finishWithFix:fix message:nil];
 }
 
 @end
+

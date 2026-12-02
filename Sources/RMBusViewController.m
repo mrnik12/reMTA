@@ -12,14 +12,19 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
     return [RMFavoriteRoutes() containsObject:RMBusFavoriteID(route.routeID)];
 }
 
+static NSString *RMBusDirectionLabel(NSString *terminal)
+{
+    return terminal.length ? [NSString stringWithFormat:@"Toward %@", terminal] : @"Direction unavailable";
+}
+
 @interface RMBusFavoriteButton : UIButton
 @property (nonatomic, strong) RMBusRoute *route;
-+ (void)showForRoute:(RMBusRoute *)route inCell:(UITableViewCell *)cell;
++ (void)showForRoute:(RMBusRoute *)route inCell:(UITableViewCell *)cell labeled:(BOOL)labeled;
 @end
 
 @implementation RMBusFavoriteButton
 
-+ (void)showForRoute:(RMBusRoute *)route inCell:(UITableViewCell *)cell
++ (void)showForRoute:(RMBusRoute *)route inCell:(UITableViewCell *)cell labeled:(BOOL)labeled
 {
     if (!route) {
         cell.accessoryView = nil;
@@ -27,10 +32,10 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
     }
     RMBusFavoriteButton *button = (RMBusFavoriteButton *)cell.accessoryView;
     if (!button) {
-        button = [[RMBusFavoriteButton alloc] initWithFrame:CGRectMake(0.0, 0.0, 42.0, 44.0)];
-        button.titleLabel.font = [UIFont systemFontOfSize:24.0];
-        [button setTitle:@"☆" forState:UIControlStateNormal];
-        [button setTitle:@"★" forState:UIControlStateSelected];
+        button = [[RMBusFavoriteButton alloc] initWithFrame:CGRectMake(0.0, 0.0, labeled ? 62.0 : 42.0, 44.0)];
+        button.titleLabel.font = [UIFont systemFontOfSize:labeled ? 13.0 : 24.0];
+        [button setTitle:(labeled ? @"☆ Route" : @"☆") forState:UIControlStateNormal];
+        [button setTitle:(labeled ? @"★ Route" : @"★") forState:UIControlStateSelected];
         [button setTitleColor:[UIColor colorWithWhite:0.38 alpha:1.0] forState:UIControlStateNormal];
         [button setTitleColor:[UIColor colorWithRed:0.63 green:0.38 blue:0.03 alpha:1.0] forState:UIControlStateSelected];
         [button addTarget:button action:@selector(toggleFavorite) forControlEvents:UIControlEventTouchUpInside];
@@ -70,12 +75,28 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
 - (void)showRoute:(RMBusRoute *)route directionIndex:(NSUInteger)directionIndex;
 @end
 
+static NSString * const RMBusFavoriteStopsKey = @"RMBusFavoriteStops";
+
+NSArray *RMBusFavoriteStops(void)
+{
+    return [[NSUserDefaults standardUserDefaults] arrayForKey:RMBusFavoriteStopsKey] ?: @[];
+}
+
+NSUInteger RMBusFavoriteStopIndex(NSArray *favorites, NSString *routeID, NSString *stopID, NSString *direction)
+{
+    return [favorites indexOfObjectPassingTest:^BOOL(NSDictionary *entry, __unused NSUInteger index, __unused BOOL *stop) {
+        return [entry[@"route"] isEqualToString:routeID] && [entry[@"stop"] isEqualToString:stopID] &&
+            [entry[@"direction"] isEqualToString:direction ?: @""];
+    }];
+}
+
 @interface RMBusStopViewController : UITableViewController <UIAlertViewDelegate>
 @property (nonatomic, strong) RMBusRoute *route;
 @property (nonatomic, copy) NSString *stopID;
 @property (nonatomic, copy) NSString *stopName;
 @property (nonatomic, copy) NSString *direction;
 @property (nonatomic, copy) NSString *terminal;
+@property (nonatomic, copy) NSString *travelDirection;
 @property (nonatomic, copy) NSArray *arrivals;
 @property (nonatomic, copy) NSString *status;
 @property (nonatomic, strong) NSTimer *timer;
@@ -83,7 +104,6 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
 @property (nonatomic) NSUInteger requestGeneration;
 @property (nonatomic) BOOL loading;
 @property (nonatomic) BOOL canRefresh;
-@property (nonatomic, strong) UIBarButtonItem *favoriteButton;
 - (instancetype)initWithRoute:(RMBusRoute *)route stop:(NSArray *)stop group:(NSDictionary *)group;
 @end
 
@@ -99,6 +119,7 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
         self.stopName = stop[1];
         self.direction = group[@"direction"];
         self.terminal = group[@"terminal"];
+        self.travelDirection = RMBusTravelDirection(route, group, self.stopID);
         self.status = @"Checking live arrivals…";
     }
     return self;
@@ -107,41 +128,21 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.tableView.rowHeight = 48.0;
+    self.tableView.rowHeight = 64.0;
     self.refreshControl = [[UIRefreshControl alloc] init];
     [self.refreshControl addTarget:self action:@selector(refreshArrivals) forControlEvents:UIControlEventValueChanged];
-    self.favoriteButton = [[UIBarButtonItem alloc] initWithTitle:@"Favorite" style:UIBarButtonItemStyleBordered
-        target:self action:@selector(toggleFavorite)];
     if (!RMBusTimeUsesSharedService()) {
-        UIBarButtonItem *key = [[UIBarButtonItem alloc] initWithTitle:@"API Key"
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"API Key"
             style:UIBarButtonItemStyleBordered target:self action:@selector(editKey)];
-        self.navigationItem.rightBarButtonItems = @[self.favoriteButton, key];
-    } else {
-        self.navigationItem.rightBarButtonItem = self.favoriteButton;
     }
 }
 
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    [self updateFavoriteButton];
     [self refreshArrivals];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:30.0 target:self
         selector:@selector(refreshTimerDidFire:) userInfo:nil repeats:YES];
-}
-
-- (void)updateFavoriteButton
-{
-    BOOL favorite = RMBusRouteIsFavorite(self.route);
-    self.favoriteButton.title = favorite ? @"Unfavorite" : @"Favorite";
-    NSString *format = favorite ? @"Remove %@ from Favorites" : @"Add %@ to Favorites";
-    self.favoriteButton.accessibilityLabel = [NSString stringWithFormat:format, self.route.code];
-}
-
-- (void)toggleFavorite
-{
-    RMToggleFavoriteRoute(RMBusFavoriteID(self.route.routeID));
-    [self updateFavoriteButton];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
@@ -230,22 +231,50 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
-    return [NSString stringWithFormat:@"%@ · %@", self.route.code, self.stopName];
+    return section == 0 ? self.stopName : @"Live Arrivals";
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+{
+    return 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-    return MAX(1, self.arrivals.count);
+    return section == 0 ? 3 : MAX(1, self.arrivals.count);
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    return indexPath.section == 0 && indexPath.row > 0 ? 44.0 : tableView.rowHeight;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
+    if (indexPath.section == 0 && indexPath.row > 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        BOOL isStop = indexPath.row == 1;
+        BOOL saved = isStop ?
+            RMBusFavoriteStopIndex(RMBusFavoriteStops(), self.route.routeID, self.stopID, self.direction) != NSNotFound :
+            RMBusRouteIsFavorite(self.route);
+        cell.textLabel.text = isStop ? (saved ? @"Remove Favorite Stop" : @"Favorite Stop") :
+            (saved ? @"Remove Favorite Bus Route" : @"Favorite Bus Route");
+        cell.textLabel.font = [UIFont systemFontOfSize:14.0];
+        cell.accessoryType = saved ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+        return cell;
+    }
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BusArrival"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"BusArrival"];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.font = [UIFont boldSystemFontOfSize:15.0];
-        cell.textLabel.adjustsFontSizeToFitWidth = YES;
+        cell.textLabel.numberOfLines = 2;
+    }
+    if (indexPath.section == 0) {
+        cell.textLabel.text = RMBusDirectionLabel(self.terminal);
+        cell.detailTextLabel.text = self.travelDirection.length ?
+            [NSString stringWithFormat:@"%@ · %@", self.route.code, self.travelDirection] : self.route.code;
+        return cell;
     }
     if (!self.arrivals.count) {
         cell.textLabel.text = self.status;
@@ -254,9 +283,94 @@ static BOOL RMBusRouteIsFavorite(RMBusRoute *route)
     }
     RMBusArrival *arrival = self.arrivals[indexPath.row];
     NSTimeInterval elapsed = [[NSProcessInfo processInfo] systemUptime] - self.receivedAt;
-    cell.textLabel.text = arrival.destination ?: [NSString stringWithFormat:@"Toward %@", self.terminal];
+    cell.textLabel.text = arrival.destination.length ? [NSString stringWithFormat:@"To %@", arrival.destination] :
+        @"Destination unconfirmed";
     cell.detailTextLabel.text = RMBusArrivalTimeText(arrival, elapsed);
     return cell;
+}
+
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    return indexPath.section == 0 && indexPath.row > 0 ? indexPath : nil;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row == 2) {
+        RMToggleFavoriteRoute(RMBusFavoriteID(self.route.routeID));
+        [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+        return;
+    }
+    NSMutableArray *favorites = [RMBusFavoriteStops() mutableCopy];
+    NSUInteger index = RMBusFavoriteStopIndex(favorites, self.route.routeID, self.stopID, self.direction);
+    if (index == NSNotFound) {
+        [favorites addObject:@{@"route": self.route.routeID, @"stop": self.stopID, @"name": self.stopName,
+            @"direction": self.direction ?: @"", @"terminal": self.terminal ?: @"",
+            @"travel": self.travelDirection ?: @""}];
+    } else {
+        [favorites removeObjectAtIndex:index];
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:favorites forKey:RMBusFavoriteStopsKey];
+    [tableView reloadRowsAtIndexPaths:@[indexPath] withRowAnimation:UITableViewRowAnimationNone];
+}
+
+@end
+
+@interface RMBusFavoriteStopsController : UITableViewController
+@end
+
+@implementation RMBusFavoriteStopsController {
+    NSArray *_favorites;
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    _favorites = RMBusFavoriteStops();
+    [self.tableView reloadData];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
+{
+    return MAX(1, _favorites.count);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"FavoriteStop"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"FavoriteStop"];
+    }
+    NSDictionary *entry = _favorites.count ? _favorites[indexPath.row] : nil;
+    NSString *code = [entry[@"route"] componentsSeparatedByString:@"_"].lastObject;
+    NSString *travel = entry[@"travel"];
+    cell.textLabel.text = entry ? entry[@"name"] : @"No favorite stops yet";
+    cell.detailTextLabel.text = entry ? [NSString stringWithFormat:@"%@%@%@ · %@", code,
+        travel.length ? @" · " : @"", travel ?: @"", RMBusDirectionLabel(entry[@"terminal"])]
+        : @"Save a stop from its Arrivals screen.";
+    cell.accessoryType = entry ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    cell.selectionStyle = entry ? UITableViewCellSelectionStyleBlue : UITableViewCellSelectionStyleNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (!_favorites.count) {
+        return;
+    }
+    NSDictionary *entry = _favorites[indexPath.row];
+    for (RMBusRoute *route in RMBusRoutes()) {
+        if ([route.routeID isEqualToString:entry[@"route"]]) {
+            NSDictionary *group = @{@"direction": entry[@"direction"], @"terminal": entry[@"terminal"]};
+            RMBusStopViewController *arrivals = [[RMBusStopViewController alloc] initWithRoute:route
+                stop:@[entry[@"stop"], entry[@"name"]] group:group];
+            arrivals.travelDirection = entry[@"travel"];
+            [self.navigationController pushViewController:arrivals animated:YES];
+            return;
+        }
+    }
 }
 
 @end
@@ -426,7 +540,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 - (void)updateFavoriteCell:(UITableViewCell *)cell
 {
     BOOL favorite = RMBusRouteIsFavorite(self.route);
-    cell.textLabel.text = favorite ? @"Remove from Favorites" : @"Add to Favorites";
+    cell.textLabel.text = favorite ? @"Remove Route from Favorites" : @"Add Route to Favorites";
     cell.accessoryType = favorite ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 }
 
@@ -513,12 +627,18 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
+    self.tableView.rowHeight = 64.0;
     [self.tableView reloadData];
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
 {
     return self.stop.title;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
+{
+    return @"Tap a route to see arrivals or save this stop. The Route star saves the bus route.";
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
@@ -532,13 +652,15 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"BusStopService"];
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
+        cell.textLabel.font = [UIFont boldSystemFontOfSize:15.0];
+        cell.textLabel.numberOfLines = 2;
     }
     NSDictionary *direction = self.directions[indexPath.row];
     RMBusRoute *route = direction[@"route"];
-    cell.textLabel.text = route.code;
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"Toward %@", direction[@"terminal"]];
-    cell.detailTextLabel.adjustsFontSizeToFitWidth = YES;
-    [RMBusFavoriteButton showForRoute:route inCell:cell];
+    cell.textLabel.text = RMBusDirectionLabel(direction[@"terminal"]);
+    NSString *travel = RMBusTravelDirection(route, direction, self.stop.stop[0]);
+    cell.detailTextLabel.text = travel.length ? [NSString stringWithFormat:@"%@ · %@", route.code, travel] : route.code;
+    [RMBusFavoriteButton showForRoute:route inCell:cell labeled:YES];
     return cell;
 }
 
@@ -612,10 +734,12 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"BusRoute"];
     }
     RMBusRoute *route = self.results.count ? self.results[indexPath.row] : nil;
-    cell.textLabel.text = route ? route.code : @"No matching routes";
-    cell.detailTextLabel.text = route.name;
+    cell.imageView.image = RMBusRouteBadgeImage(route);
+    cell.textLabel.font = [UIFont boldSystemFontOfSize:15.0];
+    cell.textLabel.text = route ? route.name : @"No matching routes";
+    cell.accessibilityLabel = route ? [NSString stringWithFormat:@"%@, %@", route.code, route.name] : nil;
     cell.selectionStyle = route ? UITableViewCellSelectionStyleGray : UITableViewCellSelectionStyleNone;
-    [RMBusFavoriteButton showForRoute:route inCell:cell];
+    [RMBusFavoriteButton showForRoute:route inCell:cell labeled:NO];
     return cell;
 }
 
@@ -641,6 +765,8 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
     BOOL _mapVisible;
     UIButton *_locationButton;
     RMMapLocationRequest *_locationRequest;
+    BOOL _attemptedStartupLocation;
+    BOOL _interactedWithMap;
 }
 
 - (instancetype)init
@@ -735,6 +861,25 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
     _nearbyPanel.active = YES;
 }
 
+- (void)viewDidAppear:(BOOL)animated
+{
+    [super viewDidAppear:animated];
+    if (_attemptedStartupLocation || _focusedRoute || _interactedWithMap ||
+        ![CLLocationManager locationServicesEnabled] ||
+        [CLLocationManager authorizationStatus] != kCLAuthorizationStatusAuthorized) {
+        return;
+    }
+    _attemptedStartupLocation = YES;
+    _locationRequest = [[RMMapLocationRequest alloc] init];
+    __weak RMBusViewController *weakSelf = self;
+    [_locationRequest startUsingCachedLocation:YES completion:^(CLLocation *fix, __unused NSString *message) {
+        RMBusViewController *controller = weakSelf;
+        if (fix && controller && !controller->_interactedWithMap && !controller->_focusedRoute) {
+            [controller centerOnLocation:fix interactive:NO];
+        }
+    }];
+}
+
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
@@ -769,7 +914,8 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 {
     self.navigationItem.title = _focusedRoute ? _focusedRoute.code : @"Bus";
     self.navigationItem.leftBarButtonItem = _focusedRoute ? [[UIBarButtonItem alloc] initWithTitle:@"All Buses"
-        style:UIBarButtonItemStyleBordered target:self action:@selector(clearFocus)] : nil;
+        style:UIBarButtonItemStyleBordered target:self action:@selector(clearFocus)] : [[UIBarButtonItem alloc] initWithTitle:@"Favorite Stops"
+        style:UIBarButtonItemStyleBordered target:self action:@selector(showFavoriteStops)];
     if (_focusedRoute) {
         UIBarButtonItem *stops = [[UIBarButtonItem alloc] initWithTitle:@"Stops" style:UIBarButtonItemStyleBordered
             target:self action:@selector(showStops)];
@@ -805,6 +951,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
         annotation.stop = stop;
         annotation.title = stop[1];
         annotation.subtitle = [NSString stringWithFormat:@"%@ toward %@", _focusedRoute.code, group[@"terminal"]];
+        annotation.focusedDirection = group;
         annotation.coordinate = CLLocationCoordinate2DMake([stop[2] doubleValue], [stop[3] doubleValue]);
         [annotations addObject:annotation];
     }
@@ -833,8 +980,8 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 {
     [self focusRoute:route directionIndex:directionIndex];
     _needsFit = YES;
+    [self.view setNeedsLayout];
     [self.navigationController popToRootViewControllerAnimated:YES];
-    [_mapView setNeedsLayout];
 }
 
 - (void)focusRoute:(RMBusRoute *)route directionIndex:(NSUInteger)directionIndex
@@ -849,6 +996,13 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 {
     [self focusRoute:nil directionIndex:0];
     [self fitBusMap];
+}
+
+- (void)showFavoriteStops
+{
+    RMBusFavoriteStopsController *favorites = [[RMBusFavoriteStopsController alloc] initWithStyle:UITableViewStyleGrouped];
+    favorites.title = @"Favorite Stops";
+    [self.navigationController pushViewController:favorites animated:YES];
 }
 
 - (void)showRoutes
@@ -878,6 +1032,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 
 - (void)recenterOnUser
 {
+    _interactedWithMap = YES;
     _locationButton.enabled = NO;
     _locationButton.accessibilityValue = @"Locating";
     if (!_locationRequest) {
@@ -888,7 +1043,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
         RMBusViewController *controller = weakSelf;
         [controller stopLocating];
         if (fix) {
-            [controller centerOnLocation:fix];
+            [controller centerOnLocation:fix interactive:YES];
         } else if (controller) {
             RMShowMapLocationMessage(message);
         }
@@ -916,12 +1071,14 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
     }
 }
 
-- (void)centerOnLocation:(CLLocation *)fix
+- (void)centerOnLocation:(CLLocation *)fix interactive:(BOOL)interactive
 {
     MKMapPoint point = MKMapPointForCoordinate(fix.coordinate);
     MKMapRect network = RMBusMapBounds();
     if (!MKMapRectContainsPoint(MKMapRectInset(network, -0.15 * network.size.width, -0.15 * network.size.height), point)) {
-        RMShowMapLocationMessage(@"You are outside the New York bus map area.");
+        if (interactive) {
+            RMShowMapLocationMessage(@"You are outside the New York bus map area.");
+        }
         return;
     }
     [_mapView showUserLocation:fix.coordinate];
@@ -933,6 +1090,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 
 - (void)transitMapViewWillInteract:(RMTransitMapView *)mapView
 {
+    _interactedWithMap = YES;
     _nearbyPanel.mapMoving = YES;
 }
 

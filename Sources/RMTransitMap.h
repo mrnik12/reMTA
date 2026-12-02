@@ -6,6 +6,7 @@
 @property (nonatomic, copy, readonly) NSString *name;
 @property (nonatomic, copy, readonly) NSString *bullet;
 @property (nonatomic, copy, readonly) NSSet *stationIDs;
+@property (nonatomic, readonly) NSUInteger colorIndex;
 
 @end
 

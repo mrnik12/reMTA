@@ -1,4 +1,5 @@
 #import "RMBusRoutes.h"
+#import <UIKit/UIKit.h>
 #import "RMTransitMap.h"
 #import <dispatch/dispatch.h>
 
@@ -24,6 +25,47 @@
 
 @end
 
+static UIColor *RMBusBadgeColor(NSUInteger rgb)
+{
+    return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                            blue:(rgb & 255) / 255.0 alpha:1.0];
+}
+
+UIImage *RMBusRouteBadgeImage(RMBusRoute *route)
+{
+    if (!route) {
+        return nil;
+    }
+    static NSCache *badges;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        badges = [[NSCache alloc] init];
+        badges.countLimit = 64;
+    });
+    UIImage *image = [badges objectForKey:route.routeID];
+    if (image) {
+        return image;
+    }
+    CGSize size = CGSizeMake(42.0, 22.0);
+    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
+    [RMBusBadgeColor(route.badgeColor) setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size} cornerRadius:3.0] fill];
+    [RMBusBadgeColor(route.badgeTextColor) setFill];
+    UIFont *font = [UIFont boldSystemFontOfSize:13.0];
+    CGFloat fontSize = font.pointSize;
+    CGSize text = [route.code sizeWithFont:font minFontSize:8.0 actualFontSize:&fontSize forWidth:38.0
+                             lineBreakMode:NSLineBreakByTruncatingTail];
+    [route.code drawAtPoint:CGPointMake(floor((size.width - text.width) / 2.0),
+                                       floor((size.height - text.height) / 2.0))
+                   forWidth:38.0 withFont:[font fontWithSize:fontSize] lineBreakMode:NSLineBreakByTruncatingTail];
+    image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    if (image) {
+        [badges setObject:image forKey:route.routeID];
+    }
+    return image;
+}
+
 NSArray *RMBusRoutes(void)
 {
     static NSArray *routes;
@@ -35,7 +77,10 @@ NSArray *RMBusRoutes(void)
         for (NSDictionary *record in catalog) {
             RMBusRoute *route = [[RMBusRoute alloc] init];
             route.routeID = record[@"id"];
-            route.code = record[@"code"];
+            NSString *catalogCode = record[@"code"];
+            route.code = [catalogCode hasSuffix:@"-SBS"] ?
+                [[catalogCode substringToIndex:catalogCode.length - @"-SBS".length] stringByAppendingString:@"+"] :
+                catalogCode;
             route.name = record[@"name"];
             route.mapIndex = [record[@"mapIndex"] unsignedIntegerValue];
             route.mapColor = [record[@"mapColor"] unsignedIntegerValue];
@@ -44,13 +89,43 @@ NSArray *RMBusRoutes(void)
             route.directionSummaries = record[@"directions"];
             NSString *localID = [route.routeID componentsSeparatedByString:@"_"].lastObject;
             NSString *service = [localID hasSuffix:@"+"] ? @"SBS Select Bus Service" : @"";
-            route.searchText = [NSString stringWithFormat:@"%@ %@ %@ %@ %@",
-                route.code, localID, route.name, record[@"description"], service];
+            route.searchText = [NSString stringWithFormat:@"%@ %@ %@ %@ %@ %@",
+                route.code, catalogCode, localID, route.name, record[@"description"], service];
             [items addObject:route];
         }
         routes = [items copy];
     });
     return routes;
+}
+
+NSString *RMBusTravelDirection(RMBusRoute *route, NSDictionary *group, NSString *stopID)
+{
+    NSArray *stops = group[@"stops"];
+    if (!stops) {
+        for (NSDictionary *candidate in [route stopGroups]) {
+            if ([candidate[@"direction"] isEqual:group[@"direction"]]) {
+                stops = candidate[@"stops"];
+                break;
+            }
+        }
+    }
+    for (NSUInteger i = 0; i < stops.count; i++) {
+        NSArray *current = stops[i];
+        if (![current[0] isEqual:stopID] || stops.count < 2) {
+            continue;
+        }
+        NSArray *from = i + 1 < stops.count ? current : stops[i - 1];
+        NSArray *to = i + 1 < stops.count ? stops[i + 1] : current;
+        MKMapPoint a = MKMapPointForCoordinate(CLLocationCoordinate2DMake([from[2] doubleValue], [from[3] doubleValue]));
+        MKMapPoint b = MKMapPointForCoordinate(CLLocationCoordinate2DMake([to[2] doubleValue], [to[3] doubleValue]));
+        double dx = b.x - a.x, dy = a.y - b.y;
+        if (hypot(dx, dy) < 8.0) {
+            return nil;
+        }
+        return fabs(dy) >= fabs(dx) ? (dy > 0 ? @"Northbound" : @"Southbound") :
+            (dx > 0 ? @"Eastbound" : @"Westbound");
+    }
+    return nil;
 }
 
 typedef struct {
@@ -107,6 +182,11 @@ static int RMCompareBusStopCandidates(const void *first, const void *second)
 
 NSArray *RMBusNearbyStops(MKMapRect area)
 {
+    return RMBusNearbyStopsIncluding(area, nil);
+}
+
+NSArray *RMBusNearbyStopsIncluding(MKMapRect area, NSSet *stopIDs)
+{
     if (MKMapRectIsNull(area) || MKMapRectIsEmpty(area)) {
         return nil;
     }
@@ -151,11 +231,15 @@ NSArray *RMBusNearbyStops(MKMapRect area)
     RMBusStopCandidate cells[columns * rows] = {{0}};
     RMBusStopCandidate closest = {0};
     NSUInteger closestCell = 0;
+    NSMutableArray *extraFavorites = stopIDs.count ? [NSMutableArray array] : nil;
     double dx = area.size.width / columns, dy = area.size.height / rows;
     for (NSUInteger index = lower; index < count && stops[index].y < bottom; index++) {
         const RMBusStopRecord *stop = &stops[index];
         if (stop->x < left || stop->x >= right) {
             continue;
+        }
+        if (stopIDs.count && [stopIDs containsObject:@(stop->stopID)]) {
+            [extraFavorites addObject:[NSValue valueWithPointer:stop]];
         }
         double x = (stop->x - left) / dx, y = (stop->y - top) / dy;
         NSUInteger column = MIN(columns - 1, (NSUInteger)x), row = MIN(rows - 1, (NSUInteger)y);
@@ -181,10 +265,35 @@ NSArray *RMBusNearbyStops(MKMapRect area)
         }
     }
     qsort(cells, found, sizeof(cells[0]), RMCompareBusStopCandidates);
+    NSMutableOrderedSet *candidates = [NSMutableOrderedSet orderedSetWithCapacity:found];
 
-    NSMutableArray *annotations = [NSMutableArray arrayWithCapacity:found];
     for (NSUInteger index = 0; index < found; index++) {
         const RMBusStopRecord *stop = cells[index].stop;
+        [candidates addObject:[NSValue valueWithPointer:stop]];
+        const RMBusStopRecord *mate = NULL;
+        double nearest = 800.0 * 800.0;
+        for (NSUInteger i = lower; i < count && stops[i].y < bottom; i++) {
+            const RMBusStopRecord *other = &stops[i];
+            if (other == stop || other->nameOffset != stop->nameOffset || other->x < left || other->x >= right) {
+                continue;
+            }
+            double x = (double)other->x - stop->x, y = (double)other->y - stop->y;
+            double distance = x * x + y * y;
+            if (distance < nearest) {
+                nearest = distance;
+                mate = other;
+            }
+        }
+        if (mate) {
+            [candidates addObject:[NSValue valueWithPointer:mate]];
+        }
+    }
+    if (extraFavorites.count) {
+        [candidates addObjectsFromArray:extraFavorites];
+    }
+    NSMutableArray *annotations = [NSMutableArray arrayWithCapacity:candidates.count];
+    for (NSValue *candidate in candidates) {
+        const RMBusStopRecord *stop = candidate.pointerValue;
         if (stop->nameOffset >= nameLength || (NSUInteger)stop->firstLink + stop->linkCount > linkCount) {
             continue;
         }

@@ -36,7 +36,6 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, copy) NSArray *previews;
 @property (nonatomic, strong) NSCache *predictions;
-@property (nonatomic, strong) NSCache *badges;
 @property (nonatomic, strong) NSMutableArray *requestTimes;
 @property (nonatomic, strong) NSTimer *timer;
 @property (nonatomic) CLLocationCoordinate2D coordinate;
@@ -54,8 +53,6 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
         self.position = RMPanelPositionPartial;
         self.predictions = [[NSCache alloc] init];
         self.predictions.countLimit = 21;
-        self.badges = [[NSCache alloc] init];
-        self.badges.countLimit = 24;
         self.requestTimes = [NSMutableArray array];
         self.toolbar = [[UIToolbar alloc] initWithFrame:CGRectZero];
         UILabel *heading = [[UILabel alloc] initWithFrame:CGRectMake(0.0, 0.0, 132.0, RMPanelHeaderHeight)];
@@ -293,14 +290,24 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     MKMapPoint center = MKMapPointForCoordinate(coordinate);
     const double distance = 700.0;
     double radius = distance * MKMapPointsPerMeterAtLatitude(coordinate.latitude);
-    NSArray *stops = RMBusNearbyStops(MKMapRectMake(center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius));
-    NSSet *favorites = [NSSet setWithArray:RMFavoriteRoutes()];
-    NSMutableArray *preferred = [NSMutableArray array], *other = [NSMutableArray array];
+    NSArray *favoriteStops = RMBusFavoriteStops();
+    NSMutableSet *stopIDs = [NSMutableSet set];
+    for (NSDictionary *entry in favoriteStops) {
+        [stopIDs addObject:@([entry[@"stop"] integerValue])];
+    }
+    NSArray *stops = RMBusNearbyStopsIncluding(
+        MKMapRectMake(center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius), stopIDs);
+    NSMutableArray *saved = [NSMutableArray array];
+    NSMutableArray *services = [NSMutableArray array];
     NSMutableArray *repeatServices = [NSMutableArray array];
     NSMutableSet *seen = [NSMutableSet set];
     NSUInteger stopCount = 0;
     for (RMBusMapStop *stop in stops) {
         if (MKMetersBetweenMapPoints(center, MKMapPointForCoordinate(stop.coordinate)) > distance) {
+            continue;
+        }
+        BOOL ordinaryCandidate = stopCount++ < 18;
+        if (!ordinaryCandidate && ![stopIDs containsObject:@([stop.stop[0] integerValue])]) {
             continue;
         }
         for (NSDictionary *direction in [stop routeDirections]) {
@@ -310,23 +317,27 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
             preview.stop = stop;
             preview.direction = direction;
             preview.key = [NSString stringWithFormat:@"%@/%@", stop.stop[0], service];
+            if (RMBusFavoriteStopIndex(favoriteStops, route.routeID, stop.stop[0], direction[@"direction"]) != NSNotFound) {
+                [saved addObject:preview];
+            }
+            if (!ordinaryCandidate) {
+                continue;
+            }
             BOOL repeat = [seen containsObject:service];
             [seen addObject:service];
-            NSMutableArray *section = repeat ? repeatServices :
-                [favorites containsObject:RMBusFavoriteID(route.routeID)] ? preferred : other;
+            NSMutableArray *section = repeat ? repeatServices : services;
             [section addObject:preview];
         }
-        if (++stopCount == 18) {
-            break;
-        }
     }
-    [preferred addObjectsFromArray:other];
     NSMutableArray *previews = [NSMutableArray arrayWithCapacity:RMBusPreviewCount];
     NSMutableArray *sameStop = [NSMutableArray array];
     NSMutableSet *represented = [NSMutableSet set];
     NSUInteger compactRows = (NSUInteger)((RMPanelHeight(RMPanelPositionPartial, self.availableHeight) -
         MIN(RMPanelHeaderHeight, self.availableHeight)) / RMMapDrawerRowHeight);
-    for (RMBusPreview *preview in preferred) {
+    for (RMBusPreview *preview in services) {
+        if (previews.count == RMBusPreviewCount) {
+            break;
+        }
         NSString *stopID = preview.stop.stop[0];
         if (previews.count < compactRows || ![represented containsObject:stopID]) {
             [previews addObject:preview];
@@ -352,6 +363,31 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     }
     [previews addObjectsFromArray:[sameStop subarrayWithRange:NSMakeRange(0,
         MIN(sameStop.count, RMBusPreviewCount - previews.count))]];
+    // Keep normal selection and tie order when routes are starred. An exact saved stop
+    // can be added from outside the sampled rows if there is room or a non-favorite to replace.
+    NSSet *routeFavorites = [NSSet setWithArray:RMFavoriteRoutes()];
+    NSSet *savedKeys = [NSSet setWithArray:[saved valueForKey:@"key"]];
+    NSMutableArray *favorites = [NSMutableArray array];
+    NSMutableArray *others = [NSMutableArray array];
+    NSMutableSet *includedKeys = [NSMutableSet set];
+    for (RMBusPreview *preview in previews) {
+        RMBusRoute *route = preview.direction[@"route"];
+        BOOL priority = [savedKeys containsObject:preview.key] ||
+            [routeFavorites containsObject:RMBusFavoriteID(route.routeID)];
+        [(priority ? favorites : others) addObject:preview];
+        [includedKeys addObject:preview.key];
+    }
+    for (RMBusPreview *preview in saved) {
+        if (favorites.count >= RMBusPreviewCount) {
+            break;
+        }
+        if (![includedKeys containsObject:preview.key]) {
+            [favorites addObject:preview];
+        }
+    }
+    [favorites addObjectsFromArray:[others subarrayWithRange:NSMakeRange(0,
+        MIN(others.count, RMBusPreviewCount - favorites.count))]];
+    previews = favorites;
     if (![[self.previews valueForKey:@"key"] isEqual:[previews valueForKey:@"key"]]) {
         self.previews = previews;
         [self.table setContentOffset:CGPointZero animated:NO];
@@ -473,38 +509,6 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     return MAX(1, self.previews.count);
 }
 
-static UIColor *RMBusBadgeColor(NSUInteger rgb)
-{
-    return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
-                            blue:(rgb & 255) / 255.0 alpha:1.0];
-}
-
-- (UIImage *)badgeForRoute:(RMBusRoute *)route
-{
-    UIImage *image = [self.badges objectForKey:route.routeID];
-    if (image) {
-        return image;
-    }
-    CGSize size = CGSizeMake(42.0, 22.0);
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
-    [RMBusBadgeColor(route.badgeColor) setFill];
-    [[UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size} cornerRadius:3.0] fill];
-    [RMBusBadgeColor(route.badgeTextColor) setFill];
-    UIFont *font = [UIFont boldSystemFontOfSize:13.0];
-    CGFloat fontSize = font.pointSize;
-    CGSize text = [route.code sizeWithFont:font minFontSize:8.0 actualFontSize:&fontSize forWidth:38.0
-                             lineBreakMode:NSLineBreakByTruncatingTail];
-    [route.code drawAtPoint:CGPointMake(floor((size.width - text.width) / 2.0),
-                                       floor((size.height - text.height) / 2.0))
-                   forWidth:38.0 withFont:[font fontWithSize:fontSize] lineBreakMode:NSLineBreakByTruncatingTail];
-    image = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    if (image) {
-        [self.badges setObject:image forKey:route.routeID];
-    }
-    return image;
-}
-
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
     if (!self.previews.count) {
@@ -534,7 +538,7 @@ static UIColor *RMBusBadgeColor(NSUInteger rgb)
     }
     RMBusPreview *preview = self.previews[indexPath.row];
     RMBusRoute *route = preview.direction[@"route"];
-    cell.imageView.image = [self badgeForRoute:route];
+    cell.imageView.image = RMBusRouteBadgeImage(route);
     cell.textLabel.text = preview.stop.title;
     cell.detailTextLabel.text = [NSString stringWithFormat:@"Toward %@", preview.direction[@"terminal"]];
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", route.code,

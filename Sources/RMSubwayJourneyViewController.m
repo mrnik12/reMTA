@@ -96,7 +96,9 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
     self = [super initWithStyle:UITableViewStyleGrouped];
     if (self) {
         self.arrival = arrival;
-        self.title = [NSString stringWithFormat:@"%@ Train", arrival.line];
+        NSString *base = RMSubwayBaseLine(arrival.line);
+        self.title = [NSString stringWithFormat:@"%@ %@", base,
+                      [base isEqualToString:arrival.line] ? @"Train" : @"Express"];
         self.reportedStops = [NSMutableDictionary dictionary];
         self.observations = [NSMutableDictionary dictionary];
         self.clockFormat = [[NSDateFormatter alloc] init];

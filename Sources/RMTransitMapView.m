@@ -11,7 +11,14 @@ static const double RMMaximumDotSpan = 0.055;
 static const double RMMaximumScale = 0.16;
 static const CGFloat RMRasterMargin = 96.0;
 static const CGFloat RMRasterPrefetch = 40.0;
+static const CGFloat RMBusPinSpacing = 36.0;
 static NSString *const RMCalloutAppearanceKey = @"stationCalloutAppearance";
+
+static BOOL RMBusStopsShareName(MKPointAnnotation *first, MKPointAnnotation *second)
+{
+    return [first isKindOfClass:[RMBusMapStop class]] && [second isKindOfClass:[RMBusMapStop class]] &&
+        [first.title isEqualToString:second.title];
+}
 
 static CGFloat RMStationDotOpacity(CGFloat width, double scale)
 {
@@ -59,20 +66,16 @@ static RMTransitCamera RMCameraAtAnchor(MKMapPoint anchor, CGSize size, CGPoint 
     };
 }
 
-static UIImage *RMStationDotImage(BOOL selected, BOOL busStop)
+static UIImage *RMStationDotImage(BOOL selected)
 {
-    static UIImage *images[4];
-    NSUInteger index = (busStop ? 2 : 0) + (selected ? 1 : 0);
+    static UIImage *images[2];
+    NSUInteger index = selected ? 1 : 0;
     if (!images[index]) {
         UIGraphicsBeginImageContextWithOptions(CGSizeMake(34.0, 34.0), NO, 0.0);
         [[UIColor colorWithWhite:0.17 alpha:1.0] setFill];
-        UIBezierPath *outline = busStop ? [UIBezierPath bezierPathWithRoundedRect:CGRectMake(12.0, 12.0, 10.0, 10.0) cornerRadius:2.0]
-                                        : [UIBezierPath bezierPathWithOvalInRect:CGRectMake(11.0, 11.0, 12.0, 12.0)];
-        [outline fill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(11.0, 11.0, 12.0, 12.0)] fill];
         [[UIColor whiteColor] setFill];
-        UIBezierPath *center = busStop ? [UIBezierPath bezierPathWithRoundedRect:CGRectMake(13.0, 13.0, 8.0, 8.0) cornerRadius:1.25]
-                                       : [UIBezierPath bezierPathWithOvalInRect:CGRectMake(12.5, 12.5, 9.0, 9.0)];
-        [center fill];
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(12.5, 12.5, 9.0, 9.0)] fill];
         if (selected) {
             [[UIColor colorWithRed:0.23 green:0.48 blue:0.76 alpha:1.0] setFill];
             [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.0, 14.0, 6.0, 6.0)] fill];
@@ -337,7 +340,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
 - (CGFloat)mapDotOpacity
 {
     if (self.busMode) {
-        return MAX(0.0, MIN(1.0, (self.camera.scale - 0.017) / 0.008));
+        return MAX(0.0, MIN(1.0, (self.camera.scale - 0.012) / 0.008));
     }
     return RMStationDotOpacity(self.bounds.size.width, self.camera.scale);
 }
@@ -631,9 +634,40 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     BOOL shown[RMMaxStationDots];
     NSUInteger count = self.representedStations.count;
     for (NSUInteger index = 0; index < count; index++) {
-        UIButton *dot = [self.dots objectAtIndex:index];
-        CGPoint point = [self screenPointForStation:[self.representedStations objectAtIndex:index]];
-        points[index] = point;
+        points[index] = [self screenPointForStation:self.representedStations[index]];
+    }
+    if (self.busMode) {
+        BOOL paired[RMMaxStationDots] = {NO};
+        for (NSUInteger i = 0; i < count; i++) {
+            if (paired[i]) {
+                continue;
+            }
+            for (NSUInteger j = i + 1; j < count; j++) {
+                if (paired[j] || !RMBusStopsShareName(self.representedStations[i], self.representedStations[j])) {
+                    continue;
+                }
+                CGFloat dx = points[j].x - points[i].x, dy = points[j].y - points[i].y;
+                CGFloat span = hypot(dx, dy);
+                if (span >= RMBusPinSpacing) {
+                    continue;
+                }
+                CGFloat shift = (RMBusPinSpacing - span) / 2.0;
+                CGFloat x = span > 0 ? shift * dx / span : shift;
+                CGFloat y = span > 0 ? shift * dy / span : 0;
+                CGPoint first = CGPointMake(points[i].x - x, points[i].y - y);
+                CGPoint second = CGPointMake(points[j].x + x, points[j].y + y);
+                if (CGRectContainsPoint(area, first) && CGRectContainsPoint(area, second)) {
+                    points[i] = first;
+                    points[j] = second;
+                }
+                paired[i] = paired[j] = YES;
+                break;
+            }
+        }
+    }
+    for (NSUInteger index = 0; index < count; index++) {
+        UIButton *dot = self.dots[index];
+        CGPoint point = points[index];
         shown[index] = opacity > 0.01 && CGRectContainsPoint(area, point);
         dot.hidden = !shown[index];
         if (shown[index]) {
@@ -694,7 +728,9 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
             BOOL crowded = NO;
             for (NSUInteger index = 0; index < stations.count; index++) {
                 CGFloat dx = point.x - placed[index].x, dy = point.y - placed[index].y;
-                if (dx * dx + dy * dy < 34.0 * 34.0) {
+                CGFloat spacing = self.busMode ? RMBusPinSpacing : 34.0;
+                if (dx * dx + dy * dy < spacing * spacing &&
+                    !(self.busMode && RMBusStopsShareName(station, stations[index]))) {
                     crowded = YES;
                     break;
                 }
@@ -728,7 +764,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
             dot = [self.dots objectAtIndex:index];
         }
         MKPointAnnotation *station = [stations objectAtIndex:index];
-        [dot setImage:RMStationDotImage(station == self.selectedStation, self.busMode) forState:UIControlStateNormal];
+        [dot setImage:RMStationDotImage(station == self.selectedStation) forState:UIControlStateNormal];
         dot.accessibilityLabel = station.title;
         [[self.stationLabels objectAtIndex:index] setStation:station];
     }
@@ -777,11 +813,26 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
         [self addSubview:self.callout];
     }
     self.selectedStation = station;
-    [self.callout setTitle:station.title];
+    NSString *title = station.title;
     NSString *subtitle = [station isKindOfClass:[RMSubwayStation class]]
         ? [[(RMSubwayStation *)station lines] componentsJoinedByString:@" \u00B7 "] : station.subtitle;
+    if (self.busMode && [station isKindOfClass:[RMBusMapStop class]]) {
+        RMBusMapStop *busStop = (RMBusMapStop *)station;
+        NSArray *directions = busStop.focusedDirection ? @[busStop.focusedDirection] : [busStop routeDirections];
+        if (directions.count) {
+            NSDictionary *direction = directions[0];
+            RMBusRoute *route = self.routeView.busRoute ?: direction[@"route"];
+            NSString *travel = RMBusTravelDirection(route, direction, busStop.stop[0]);
+            if (travel.length) {
+                title = [NSString stringWithFormat:@"%@ · %@", travel, title];
+            }
+            NSString *terminal = [direction[@"terminal"] stringByReplacingOccurrencesOfString:@" (Last stop)" withString:@""];
+            subtitle = [NSString stringWithFormat:@"%@ toward %@", route.code, terminal];
+        }
+    }
+    [self.callout setTitle:title];
     [self.callout setSubtitle:subtitle];
-    [dot setImage:RMStationDotImage(YES, self.busMode) forState:UIControlStateNormal];
+    [dot setImage:RMStationDotImage(YES) forState:UIControlStateNormal];
     [self positionCalloutAnimated:YES];
     [self.delegate transitMapView:self didSelectStation:station];
 }
@@ -789,6 +840,10 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
 - (void)positionCalloutAnimated:(BOOL)animated
 {
     CGPoint point = [self screenPointForStation:self.selectedStation];
+    NSUInteger index = [self.representedStations indexOfObjectIdenticalTo:self.selectedStation];
+    if (index != NSNotFound) {
+        point = [(UIButton *)self.dots[index] center];
+    }
     CGFloat exposed = MIN(self.exposedHeight, self.bounds.size.height);
     CGRect usable = CGRectInset(CGRectMake(0.0, 0.0, self.bounds.size.width, exposed), 5.0, 3.0);
     self.callout.hidden = usable.size.width < 80.0 || usable.size.height < 66.0;
@@ -831,7 +886,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     if (self.selectedStation) {
         NSUInteger index = [self.representedStations indexOfObjectIdenticalTo:self.selectedStation];
         if (index != NSNotFound && index < self.dots.count) {
-            [[self.dots objectAtIndex:index] setImage:RMStationDotImage(NO, self.busMode) forState:UIControlStateNormal];
+            [[self.dots objectAtIndex:index] setImage:RMStationDotImage(NO) forState:UIControlStateNormal];
         }
         self.selectedStation = nil;
         [self.callout.layer removeAnimationForKey:RMCalloutAppearanceKey];

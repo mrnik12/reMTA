@@ -1,4 +1,5 @@
 #import "RMSubwayStation.h"
+#import "RMRouteBulletsView.h"
 #import <dispatch/dispatch.h>
 
 @implementation RMSubwayTrip
@@ -116,7 +117,7 @@ NSArray *RMSubwayStations(void)
             station.coordinate = (CLLocationCoordinate2D){
                 [[record objectForKey:@"latitude"] doubleValue], [[record objectForKey:@"longitude"] doubleValue]
             };
-            station.lines = [record objectForKey:@"lines"];
+            station.lines = RMSubwayBaseLines([record objectForKey:@"lines"]);
             station.subtitle = [station.lines componentsJoinedByString:@" · "];
             station.directionTitles = [record objectForKey:@"directions"];
             station.platformDirections = [record objectForKey:@"platforms"];
@@ -162,7 +163,7 @@ NSArray *RMSubwayTransferLines(NSString *stopID, NSString *line, BOOL streetTran
     dispatch_once(&once, ^{
         NSMutableDictionary *lookup = [NSMutableDictionary dictionary];
         for (NSDictionary *station in [RMCatalog() objectForKey:@"stations"]) {
-            [lookup setObject:[station objectForKey:@"lines"] forKey:[station objectForKey:@"id"]];
+            [lookup setObject:RMSubwayBaseLines([station objectForKey:@"lines"]) forKey:[station objectForKey:@"id"]];
         }
         byComplex = [lookup copy];
     });
@@ -183,9 +184,8 @@ NSArray *RMSubwayTransferLines(NSString *stopID, NSString *line, BOOL streetTran
     } else {
         [lines addObjectsFromArray:local];
     }
-    [lines removeObject:line];
-    if (line.length == 2 && [line hasSuffix:@"X"]) {
-        [lines removeObject:[line substringToIndex:1]];
+    if (line.length) {
+        [lines removeObject:RMSubwayBaseLine(line)];
     }
     return [[lines allObjects] sortedArrayUsingSelector:@selector(compare:)];
 }

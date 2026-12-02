@@ -296,15 +296,22 @@ static float RMBusColorVisibility(double scale)
     MKMapPoint origin = RMTransitMeshOrigin();
     float mix = RMBusColorVisibility(_scale);
     CGFloat x = origin.x - _viewport.origin.x, y = origin.y - _viewport.origin.y;
-    CGContextSetLineWidth(context, 1.0 + mix);
-    for (RMBusRoute *route in RMBusMapRoutesInDrawOrder()) {
+    NSArray *routes = RMBusMapRoutesInDrawOrder();
+    NSUInteger count = routes.count + (self.busRoute ? 1 : 0);
+    for (NSUInteger i = 0; i < count; i++) {
+        BOOL highlighted = i == routes.count;
+        RMBusRoute *route = highlighted ? self.busRoute : routes[i];
         RMBusMapRange range = RMBusMapRouteRange(route);
-        if (!range.count || !MKMapRectIntersectsRect(range.bounds, _viewport) || (self.busRoute && route != self.busRoute)) {
+        if (!range.count || !MKMapRectIntersectsRect(range.bounds, _viewport) ||
+            (!highlighted && route == self.busRoute)) {
             continue;
         }
         float rgb[3];
         RMBusMapColor(route.mapColor, rgb);
-        CGContextSetRGBStrokeColor(context, 1 - mix + mix * rgb[0], 1 - mix + mix * rgb[1], 1 - mix + mix * rgb[2], 1);
+        float colorMix = highlighted ? 1.0f : (self.busRoute ? 0.0f : mix);
+        CGContextSetLineWidth(context, highlighted ? 2.35 : 1.0 + mix);
+        CGContextSetRGBStrokeColor(context, 1 - colorMix + colorMix * rgb[0],
+                                  1 - colorMix + colorMix * rgb[1], 1 - colorMix + colorMix * rgb[2], 1);
         CGContextBeginPath(context);
         for (NSUInteger index = range.first; index < range.first + range.count; index += 2) {
             const float *p = points + index * 2;
@@ -324,8 +331,6 @@ static float RMBusColorVisibility(double scale)
         RMDrawTransitShoreline(_viewport, _scale, context);
         RMDrawStreetContext(_viewport, _scale, context);
         if (self.busMode) {
-            CGContextSetRGBFillColor(context, 0.29, 0.34, 0.37, 0.24);
-            CGContextFillRect(context, self.bounds);
             [self drawBusPathsInContext:context];
         } else {
             RMDrawTransitMap(self.line, _viewport, _scale, context);
@@ -340,11 +345,7 @@ static float RMBusColorVisibility(double scale)
     glUniform2f(_terrainOrigin, _viewport.origin.x - origin.x, _viewport.origin.y - origin.y);
     glUniform2f(_terrainClip, clipX, clipY);
     glUniform1f(_terrainScale, _scale);
-    if (self.busMode) {
-        glUniform3f(_paint, 0.79f, 0.81f, 0.79f);
-    } else {
-        glUniform3f(_paint, 0.962f, 0.951f, 0.912f);
-    }
+    glUniform3f(_paint, 0.962f, 0.951f, 0.912f);
     glUniform1i(_textured, 0);
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(2);
@@ -473,7 +474,7 @@ static float RMBusColorVisibility(double scale)
         RMBusMapRange range = RMBusMapRouteRange(self.busRoute);
         float rgb[3];
         RMBusMapColor(self.busRoute.mapColor, rgb);
-        glUniform3f(_paint, 1 - mix + mix * rgb[0], 1 - mix + mix * rgb[1], 1 - mix + mix * rgb[2]);
+        glUniform3fv(_paint, 1, rgb);
         glLineWidth(MAX(2.0, density * 2.35));
         glDrawArrays(GL_LINES, (GLint)range.first, (GLsizei)range.count);
     }
@@ -481,11 +482,7 @@ static float RMBusColorVisibility(double scale)
 
 - (void)glkView:(GLKView *)view drawInRect:(CGRect)rect
 {
-    if (self.busMode) {
-        glClearColor(0.58f, 0.69f, 0.73f, 1.0f);
-    } else {
-        glClearColor(0.78f, 0.867f, 0.91f, 1.0f);
-    }
+    glClearColor(0.78f, 0.867f, 0.91f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if (_scale <= 0.0 || view.bounds.size.width <= 0 || view.bounds.size.height <= 0) {
         return;

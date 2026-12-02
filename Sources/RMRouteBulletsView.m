@@ -3,9 +3,26 @@
 const CGFloat RMRouteBulletSize = 20.0;
 static const CGFloat RMBulletSpacing = 4.0;
 
+NSString *RMSubwayBaseLine(NSString *line)
+{
+    if ([line isEqualToString:@"6X"] || [line isEqualToString:@"7X"] || [line isEqualToString:@"FX"]) {
+        return [line substringToIndex:1];
+    }
+    return line;
+}
+
+NSArray *RMSubwayBaseLines(NSArray *lines)
+{
+    NSMutableOrderedSet *baseLines = [NSMutableOrderedSet orderedSetWithCapacity:lines.count];
+    for (NSString *line in lines) {
+        [baseLines addObject:RMSubwayBaseLine(line)];
+    }
+    return baseLines.array;
+}
+
 UIImage *RMRouteBulletImage(NSString *line)
 {
-    return [UIImage imageNamed:[@"Route-" stringByAppendingString:line]];
+    return line.length ? [UIImage imageNamed:[@"Route-" stringByAppendingString:RMSubwayBaseLine(line)]] : nil;
 }
 
 @implementation RMRouteBulletsView

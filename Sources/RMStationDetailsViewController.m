@@ -1,3 +1,4 @@
+#import "RMRouteFavorites.h"
 #import "RMStationDetailsViewController.h"
 #import "RMLiveSubwayFeed.h"
 #import "RMRouteBulletsView.h"
@@ -215,8 +216,24 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Favorite"
+        style:UIBarButtonItemStyleBordered target:self action:@selector(toggleFavoriteStation)];
+    [self updateFavoriteStationButton];
     self.refreshControl = [[UIRefreshControl alloc] init];
     [self.refreshControl addTarget:self action:@selector(refreshArrivals) forControlEvents:UIControlEventValueChanged];
+}
+
+- (void)updateFavoriteStationButton
+{
+    BOOL saved = [RMFavoriteSubwayStations() containsObject:self.station.complexID];
+    self.navigationItem.rightBarButtonItem.title = saved ? @"★" : @"☆";
+    self.navigationItem.rightBarButtonItem.accessibilityLabel = saved ? @"Remove favorite station" : @"Favorite this station";
+}
+
+- (void)toggleFavoriteStation
+{
+    RMToggleFavoriteSubwayStation(self.station.complexID);
+    [self updateFavoriteStationButton];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -427,8 +444,10 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
     cell.imageView.image = RMRouteBulletImage(arrival.line);
-    cell.textLabel.text = arrival.destination;
-    cell.accessibilityLabel = [NSString stringWithFormat:@"%@ train, %@", arrival.line, arrival.destination];
+    NSString *base = RMSubwayBaseLine(arrival.line);
+    BOOL express = ![base isEqualToString:arrival.line];
+    cell.textLabel.text = express ? [NSString stringWithFormat:@"Express · %@", arrival.destination] : arrival.destination;
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@ %@train, %@", base, express ? @"express " : @"", arrival.destination];
     [self updateCountdownForArrival:arrival cell:cell now:[[NSDate date] timeIntervalSince1970]];
     return cell;
 }

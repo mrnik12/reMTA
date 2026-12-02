@@ -1,4 +1,5 @@
 #import "RMTransitMap.h"
+#import "RMRouteBulletsView.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <dispatch/dispatch.h>
 #include <string.h>
@@ -35,7 +36,7 @@ static NSUInteger RMColorCount;
 @property (nonatomic, copy, readwrite) NSString *bullet;
 @property (nonatomic, copy, readwrite) NSSet *stationIDs;
 @property (nonatomic) uint32_t mask;
-@property (nonatomic) NSUInteger colorIndex;
+@property (nonatomic, readwrite) NSUInteger colorIndex;
 @end
 
 @implementation RMTransitLine
@@ -116,7 +117,24 @@ static void RMLoadTransitMap(void)
             RMPalette[line.colorIndex].routes |= line.mask;
             [lines addObject:line];
         }
-        RMLines = [lines copy];
+        NSMutableDictionary *localLines = [NSMutableDictionary dictionary];
+        for (RMTransitLine *line in lines) {
+            if ([RMSubwayBaseLine(line.routeID) isEqual:line.routeID]) {
+                localLines[line.routeID] = line;
+            }
+        }
+        NSMutableArray *visibleLines = [NSMutableArray array];
+        for (RMTransitLine *line in lines) {
+            NSString *base = RMSubwayBaseLine(line.routeID);
+            RMTransitLine *local = localLines[base];
+            if (local && local != line) {
+                local.mask |= line.mask;
+                local.stationIDs = [local.stationIDs setByAddingObjectsFromSet:line.stationIDs];
+            } else {
+                [visibleLines addObject:line];
+            }
+        }
+        RMLines = [visibleLines copy];
         RMOverviewSegments = RMProjectSegments([data objectForKey:@"overview"], NO);
         RMDetailSegments = RMProjectSegments([data objectForKey:@"detail"], YES);
     });
@@ -131,7 +149,14 @@ NSArray *RMTransitLines(void)
 MKMapRect RMTransitMapBounds(RMTransitLine *line)
 {
     RMLoadTransitMap();
-    return line.mask ? RMLineBounds[__builtin_ctz(line.mask)] : RMNetworkBounds;
+    if (!line.mask) {
+        return RMNetworkBounds;
+    }
+    MKMapRect bounds = MKMapRectNull;
+    for (uint32_t mask = line.mask; mask; mask &= mask - 1) {
+        bounds = MKMapRectUnion(bounds, RMLineBounds[__builtin_ctz(mask)]);
+    }
+    return bounds;
 }
 
 MKMapPoint RMTransitMeshOrigin(void)
@@ -382,3 +407,4 @@ void RMDrawTransitMap(RMTransitLine *line, MKMapRect viewport, double zoomScale,
     }
     CGContextRestoreGState(context);
 }
+
