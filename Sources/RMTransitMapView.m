@@ -526,6 +526,24 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     }
 }
 
+- (void)layoutForTabletWithFrame:(CGRect)frame exposedHeight:(CGFloat)height
+{
+    CGSize previousSize = self.bounds.size;
+    CGFloat previousExposure = MIN(previousSize.height, self.exposedHeight);
+    self.frame = frame;
+    CGFloat exposure = MIN(frame.size.height, height);
+    RMTransitCamera camera = self.camera;
+    if (camera.scale > 0.0 && !CGSizeEqualToSize(previousSize, frame.size)) {
+        if (previousExposure > 0.0 && exposure > 0.0) {
+            // Keep the map point above the drawer in place when the screen rotates.
+            camera.center.y += ((frame.size.height - exposure) -
+                                (previousSize.height - previousExposure)) / (2.0 * camera.scale);
+        }
+        self.camera = camera;
+    }
+    self.exposedHeight = height;
+}
+
 - (double)boundedScale:(double)scale
 {
     CGSize size = self.bounds.size;
@@ -786,6 +804,11 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     }
     [self dismissCallout];
     MKPointAnnotation *station = [self.representedStations objectAtIndex:index];
+    id<RMTransitMapViewDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(transitMapView:presentStation:fromPinRect:)] &&
+        [delegate transitMapView:self presentStation:station fromPinRect:dot.frame]) {
+        return;
+    }
     if (!self.callout) {
         Class calloutClass = NSClassFromString(@"UICalloutView");
         if (![calloutClass isSubclassOfClass:[UIControl class]] ||

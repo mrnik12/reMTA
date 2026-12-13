@@ -171,7 +171,11 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
         [options addButtonWithTitle:map[0]];
     }
     options.cancelButtonIndex = [options addButtonWithTitle:@"Cancel"];
-    [options showFromTabBar:self.tabBarController.tabBar];
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        [options showFromBarButtonItem:sender animated:YES];
+    } else {
+        [options showFromTabBar:self.tabBarController.tabBar];
+    }
 }
 
 - (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex

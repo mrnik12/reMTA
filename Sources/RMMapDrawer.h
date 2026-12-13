@@ -14,7 +14,13 @@ static const CGFloat RMMapDrawerRowHeight = 48.0;
 static inline CGFloat RMPanelHeight(RMPanelPosition position, CGFloat availableHeight)
 {
     CGFloat collapsed = MIN(RMPanelHeaderHeight, availableHeight);
-    CGFloat expanded = MIN(collapsed + 3.0 * RMMapDrawerRowHeight,
+    CGFloat partialRows = 2.0;
+    CGFloat expandedRows = 3.0;
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        partialRows = MAX(3.0, floor((availableHeight * 0.28 - collapsed) / RMMapDrawerRowHeight));
+        expandedRows = MAX(partialRows + 1.0, floor((availableHeight * 0.49 - collapsed) / RMMapDrawerRowHeight));
+    }
+    CGFloat expanded = MIN(collapsed + expandedRows * RMMapDrawerRowHeight,
                            MAX(collapsed, availableHeight - 88.0));
     if (position == RMPanelPositionCollapsed) {
         return collapsed;
@@ -25,7 +31,7 @@ static inline CGFloat RMPanelHeight(RMPanelPosition position, CGFloat availableH
     if (position == RMPanelPositionFull) {
         return availableHeight;
     }
-    return MIN(expanded, collapsed + 2.0 * RMMapDrawerRowHeight);
+    return MIN(expanded, collapsed + partialRows * RMMapDrawerRowHeight);
 }
 
 static inline CGFloat RMDraggedPanelHeight(CGFloat start, CGFloat translation, CGFloat availableHeight)

@@ -13,6 +13,8 @@
 - (void)transitMapView:(RMTransitMapView *)mapView openStation:(MKPointAnnotation *)station;
 
 @optional
+- (BOOL)transitMapView:(RMTransitMapView *)mapView presentStation:(MKPointAnnotation *)station
+           fromPinRect:(CGRect)pinRect;
 - (void)transitMapView:(RMTransitMapView *)mapView didTapBusRoutes:(NSArray *)routes;
 
 @end
@@ -31,5 +33,6 @@
 - (CLLocationCoordinate2D)coordinateAtPoint:(CGPoint)point;
 - (MKMapRect)nearbyBusStopMapRect;
 - (void)fitMapRect:(MKMapRect)area edgePadding:(UIEdgeInsets)padding;
+- (void)layoutForTabletWithFrame:(CGRect)frame exposedHeight:(CGFloat)height;
 
 @end

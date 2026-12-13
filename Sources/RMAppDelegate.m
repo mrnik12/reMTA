@@ -20,6 +20,14 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        // Tint UIKit's standard bar artwork to match the iPhone's blue-gray chrome.
+        UIColor *barTint = [UIColor colorWithRed:109.0 / 255.0 green:132.0 / 255.0
+                                           blue:162.0 / 255.0 alpha:1.0];
+        [[UINavigationBar appearance] setTintColor:barTint];
+        [[UIToolbar appearance] setTintColor:barTint];
+    }
+
     RMSubwayViewController *subway = [[RMSubwayViewController alloc] init];
     RMBusViewController *bus = [[RMBusViewController alloc] init];
     RMStatusViewController *status = [[RMStatusViewController alloc] init];
@@ -29,7 +37,9 @@
     UINavigationController *moreNavigation = [[UINavigationController alloc] initWithRootViewController:more];
     moreNavigation.tabBarItem = [[UITabBarItem alloc] initWithTabBarSystemItem:UITabBarSystemItemMore tag:0];
     // Lower the system ellipsis to the visual center of the taller route icons.
-    moreNavigation.tabBarItem.imageInsets = UIEdgeInsetsMake(6.0, 0.0, -6.0, 0.0);
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) {
+        moreNavigation.tabBarItem.imageInsets = UIEdgeInsetsMake(6.0, 0.0, -6.0, 0.0);
+    }
 
     UITabBarController *tabs = [[UITabBarController alloc] init];
     tabs.viewControllers = @[

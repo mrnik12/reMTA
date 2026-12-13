@@ -189,17 +189,18 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     [UIView animateWithDuration:0.18 delay:0.0 options:UIViewAnimationOptionCurveEaseOut animations:^{
         [self moveToHeight:height];
     } completion:^(BOOL finished) {
+        CGFloat finalHeight = RMPanelHeight(self.position, self.availableHeight);
         if (!finished) {
-            [self moveToHeight:height];
+            [self moveToHeight:finalHeight];
         }
         self.resizing = NO;
-        [self setTableViewportHeight:height];
+        [self setTableViewportHeight:finalHeight];
         if (position == RMPanelPositionCollapsed) {
             [self.table setContentOffset:CGPointZero animated:NO];
         }
         self.table.scrollEnabled = position != RMPanelPositionCollapsed;
         if (self.heightChanged) {
-            self.heightChanged(height, YES);
+            self.heightChanged(finalHeight, YES);
         }
         [self updateTimer];
         if (wasCollapsed && ![self isCollapsed] && self.hasCoordinate) {

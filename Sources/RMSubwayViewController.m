@@ -10,6 +10,7 @@
 
 #import "RMMapDrawer.h"
 #import "RMRouteFavorites.h"
+#import <QuartzCore/QuartzCore.h>
 
 enum { RMNearbyStationLimit = 5 };
 
@@ -66,11 +67,47 @@ enum { RMNearbyStationLimit = 5 };
 
 @end
 
+static const CGSize RMStationPopoverContentSize = {360.0, 460.0};
+
+@interface RMStationPopoverNavigationController : UINavigationController
+@end
+
+@implementation RMStationPopoverNavigationController {
+    BOOL _playedEntrance;
+}
+
+- (void)pushViewController:(UIViewController *)viewController animated:(BOOL)animated
+{
+    // iOS 6 can resize the popover to the incoming navigation page's preferred size.
+    viewController.contentSizeForViewInPopover = RMStationPopoverContentSize;
+    [super pushViewController:viewController animated:animated];
+}
+
+- (void)viewWillAppear:(BOOL)animated
+{
+    [super viewWillAppear:animated];
+    if (_playedEntrance || !animated || ![UIView areAnimationsEnabled]) {
+        return;
+    }
+    _playedEntrance = YES;
+    // Animate only the content owned by this controller. UIKit positions the frame and arrow.
+    CAKeyframeAnimation *bounce = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+    bounce.values = @[@0.91, @1.025, @0.994, @1.0];
+    bounce.keyTimes = @[@0.0, @0.60, @0.82, @1.0];
+    bounce.duration = 0.24;
+    [self.view.layer addAnimation:bounce forKey:@"StationPopoverEntrance"];
+}
+
+@end
+
 @interface RMSubwayViewController () <RMTransitMapViewDelegate, UITableViewDataSource,
-                                      UITableViewDelegate, UIGestureRecognizerDelegate>
+                                      UITableViewDelegate, UIGestureRecognizerDelegate,
+                                      UIPopoverControllerDelegate>
 
 @property (nonatomic, strong) RMTransitMapView *mapView;
 @property (nonatomic, strong) UIView *panel;
+@property (nonatomic, strong) UIPopoverController *stationPopover;
+@property (nonatomic, strong) RMSubwayStation *popoverStation;
 @property (nonatomic, strong) UITableView *stationTable;
 @property (nonatomic, strong) UIToolbar *panelToolbar;
 @property (nonatomic, strong) UIView *panelGrip;
@@ -184,8 +221,14 @@ enum { RMNearbyStationLimit = 5 };
     self.layoutSize = size;
     CGFloat panelHeight = RMPanelHeight(self.panelPosition, size.height);
     CGFloat collapsedHeight = RMPanelHeight(RMPanelPositionCollapsed, size.height);
-    self.mapView.frame = CGRectMake(0.0, 0.0, size.width, size.height - collapsedHeight);
-    self.mapView.exposedHeight = size.height - panelHeight;
+    CGRect mapFrame = CGRectMake(0.0, 0.0, size.width, size.height - collapsedHeight);
+    BOOL tablet = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
+    if (tablet) {
+        [self.mapView layoutForTabletWithFrame:mapFrame exposedHeight:size.height - panelHeight];
+    } else {
+        self.mapView.frame = mapFrame;
+        self.mapView.exposedHeight = size.height - panelHeight;
+    }
     self.panel.frame = CGRectMake(0.0, size.height - panelHeight, size.width, size.height);
     [self positionLocationButtonAbovePanelHeight:panelHeight];
     self.panelToolbar.frame = CGRectMake(0.0, 0.0, size.width, RMPanelHeaderHeight);
@@ -202,6 +245,8 @@ enum { RMNearbyStationLimit = 5 };
                                           southeast.y - northwest.y);
         [self.mapView fitMapRect:midtown edgePadding:UIEdgeInsetsZero];
         [self fitStationsOnMap];
+    } else if (tablet) {
+        [self updateStationsForMap];
     }
 }
 
@@ -225,8 +270,16 @@ enum { RMNearbyStationLimit = 5 };
 - (void)viewWillDisappear:(BOOL)animated
 {
     [super viewWillDisappear:animated];
+    [self dismissStationPopoverAnimated:NO];
     self.pendingRecenter = nil;
     [self stopLocating];
+}
+
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)orientation duration:(NSTimeInterval)duration
+{
+    [super willRotateToInterfaceOrientation:orientation duration:duration];
+    // The pin can move behind the drawer as the map changes shape.
+    [self dismissStationPopoverAnimated:NO];
 }
 
 - (void)didReceiveMemoryWarning
@@ -596,6 +649,62 @@ static double RMStationDistanceSquared(RMSubwayStation *station, CLLocationCoord
 - (void)transitMapView:(RMTransitMapView *)mapView openStation:(MKPointAnnotation *)station
 {
     [self showStationDetails:(RMSubwayStation *)station];
+}
+
+- (BOOL)transitMapView:(RMTransitMapView *)mapView presentStation:(MKPointAnnotation *)annotation
+           fromPinRect:(CGRect)pinRect
+{
+    if (UI_USER_INTERFACE_IDIOM() != UIUserInterfaceIdiomPad ||
+        self.navigationController.topViewController != self || !mapView.window ||
+        ![annotation isKindOfClass:[RMSubwayStation class]]) {
+        return NO;
+    }
+    [self dismissStationPopoverAnimated:NO];
+    RMSubwayStation *station = (RMSubwayStation *)annotation;
+    RMStationDetailsViewController *details = [[RMStationDetailsViewController alloc] initWithStation:station];
+    details.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Full Screen"
+        style:UIBarButtonItemStyleBordered target:self action:@selector(openStationFullScreen)];
+    details.contentSizeForViewInPopover = RMStationPopoverContentSize;
+    UINavigationController *navigation = [[RMStationPopoverNavigationController alloc]
+        initWithRootViewController:details];
+    navigation.contentSizeForViewInPopover = RMStationPopoverContentSize;
+    self.stationPopover = [[UIPopoverController alloc] initWithContentViewController:navigation];
+    self.stationPopover.delegate = self;
+    self.stationPopover.popoverContentSize = RMStationPopoverContentSize;
+    self.popoverStation = station;
+    CGRect anchor = [mapView convertRect:pinRect toView:self.view];
+    CGFloat roomOnLeft = CGRectGetMinX(anchor) - CGRectGetMinX(self.view.bounds);
+    // An arrow on the right edge places the popover to the left of the pin.
+    UIPopoverArrowDirection directions = roomOnLeft >= RMStationPopoverContentSize.width + 40.0
+        ? UIPopoverArrowDirectionRight : UIPopoverArrowDirectionAny;
+    [self.stationPopover presentPopoverFromRect:pinRect inView:mapView
+                       permittedArrowDirections:directions animated:YES];
+    return YES;
+}
+
+- (void)openStationFullScreen
+{
+    RMSubwayStation *station = self.popoverStation;
+    [self dismissStationPopoverAnimated:NO];
+    if (station) {
+        [self showStationDetails:station];
+    }
+}
+
+- (void)dismissStationPopoverAnimated:(BOOL)animated
+{
+    self.stationPopover.delegate = nil;
+    [self.stationPopover dismissPopoverAnimated:animated];
+    self.stationPopover = nil;
+    self.popoverStation = nil;
+}
+
+- (void)popoverControllerDidDismissPopover:(UIPopoverController *)popoverController
+{
+    if (popoverController == self.stationPopover) {
+        self.stationPopover = nil;
+        self.popoverStation = nil;
+    }
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section

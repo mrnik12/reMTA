@@ -183,7 +183,11 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
 - (void)layoutSubviews
 {
     [super layoutSubviews];
-    self.alertTextView.frame = CGRectMake(RMAlertInset, RMAlertInset, self.textWidth,
+    CGFloat x = RMAlertInset;
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        x = MAX(x, floor((self.contentView.bounds.size.width - self.textWidth) / 2.0));
+    }
+    self.alertTextView.frame = CGRectMake(x, RMAlertInset, self.textWidth,
         MAX(0.0, self.contentView.bounds.size.height - 2.0 * RMAlertInset));
 }
 
@@ -199,6 +203,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
 @property (nonatomic, copy) NSArray *textLayouts;
 @property (nonatomic, copy) NSString *statusText;
 @property (nonatomic) BOOL loadingAlerts;
+@property (nonatomic) CGFloat previousTableWidth;
 @end
 
 @implementation RMSubwayAlertViewController
@@ -377,7 +382,22 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
 - (CGFloat)textWidthForTableView:(UITableView *)tableView
 {
     // Account for the iOS 6 grouped table margins, cell padding and border.
-    return MAX(1.0, tableView.bounds.size.width - 42.0);
+    CGFloat width = tableView.bounds.size.width;
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        return MAX(1.0, MIN(720.0, floor(width * 0.80) - 2.0 * RMAlertInset));
+    }
+    return MAX(1.0, width - 42.0);
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.tableView.bounds.size.width;
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad && width > 0.0 &&
+        width != self.previousTableWidth) {
+        self.previousTableWidth = width;
+        [self.tableView reloadData];
+    }
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath

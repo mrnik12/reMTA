@@ -20,4 +20,8 @@ If the shoreline changes, regenerate its GPU mesh with `python3 build_shoreline_
 
 The bundle includes `Default@2x.png` and `Default-568h@2x.png` for the original Retina and taller iPhone 5 displays. [Apple’s legacy launch image reference](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/iPhoneOSKeys.html#//apple_ref/doc/uid/TP40009252-SW25)
 
+The same bundle targets iPhone and iPad. The iPhone stays portrait-only. The iPad bundle entries enable portrait and landscape and select separate 1× and 2× icons and launch images.
+
+For the iPad 4 hardware check, install one package and cold-launch in portrait and landscape. Verify that the home-screen icon and launch image appear and the app fills the display. Rotate with a map pin selected and with the nearby drawer partially and fully expanded. Check that search stays usable with the keyboard up, that the Direction and Maps pickers appear by their buttons, and that an alert remains readable after rotation. Test live data, location, favorites and offline PDF maps on-device. Repeat an install or upgrade and a portrait navigation smoke test on iPhone.
+
 For live bus arrivals, see [the Bus Time relay setup](bus-relay/README.md).

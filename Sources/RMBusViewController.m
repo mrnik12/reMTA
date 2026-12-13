@@ -1,3 +1,4 @@
+#import "RMSearchKeyboard.h"
 #import "RMBusViewController.h"
 #import "RMBusNearbyPanel.h"
 #import "RMBusRoutes.h"
@@ -385,6 +386,7 @@ NSUInteger RMBusFavoriteStopIndex(NSArray *favorites, NSString *routeID, NSStrin
 - (void)addSearchBarWithPlaceholder:(NSString *)placeholder
 {
     self.searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0.0, 0.0, self.view.bounds.size.width, 44.0)];
+    self.searchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.searchBar.placeholder = placeholder;
     self.searchBar.autocorrectionType = UITextAutocorrectionTypeNo;
     self.searchBar.delegate = self;
@@ -411,8 +413,7 @@ NSUInteger RMBusFavoriteStopIndex(NSArray *favorites, NSString *routeID, NSStrin
         return;
     }
     CGRect keyboard = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGRect local = [self.view convertRect:keyboard fromView:nil];
-    CGFloat bottom = MAX(0.0, CGRectGetMaxY(self.view.bounds) - local.origin.y);
+    CGFloat bottom = RMSearchKeyboardBottomInset(self.view, keyboard);
     self.tableView.contentInset = UIEdgeInsetsMake(0.0, 0.0, bottom, 0.0);
     self.tableView.scrollIndicatorInsets = self.tableView.contentInset;
 }
@@ -511,7 +512,12 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 - (void)chooseDirection:(UIBarButtonItem *)item
 {
     [self.searchBar resignFirstResponder];
-    [RMBusDirectionSheet(self.stopGroups, self) showFromTabBar:self.tabBarController.tabBar];
+    UIActionSheet *sheet = RMBusDirectionSheet(self.stopGroups, self);
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        [sheet showFromBarButtonItem:item animated:YES];
+    } else {
+        [sheet showFromTabBar:self.tabBarController.tabBar];
+    }
 }
 
 - (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex
@@ -818,12 +824,20 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 {
     [super viewDidLayoutSubviews];
     BOOL resized = !CGSizeEqualToSize(_mapView.bounds.size, self.view.bounds.size);
-    _mapView.frame = self.view.bounds;
-    CGFloat height = _mapView.bounds.size.height;
-    if (!_nearbyPanel.isResizing) {
-        CGFloat panelHeight = [_nearbyPanel layoutInContainerSize:_mapView.bounds.size];
+    CGSize size = self.view.bounds.size;
+    CGFloat height = size.height;
+    BOOL tabletResize = resized && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
+    if (!tabletResize) {
+        _mapView.frame = self.view.bounds;
+    }
+    if (tabletResize || !_nearbyPanel.isResizing) {
+        CGFloat panelHeight = [_nearbyPanel layoutInContainerSize:size];
+        if (tabletResize) {
+            [_mapView layoutForTabletWithFrame:self.view.bounds exposedHeight:MAX(0.0, height - panelHeight)];
+        } else {
+            [self updateMapExposureForPanelHeight:panelHeight];
+        }
         [self positionLocationButtonForPanelHeight:panelHeight];
-        [self updateMapExposureForPanelHeight:panelHeight];
     }
     if (_needsFit && height > 0.0 && _mapView.bounds.size.width > 0.0) {
         _needsFit = NO;
@@ -835,7 +849,7 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 
 - (void)positionLocationButtonForPanelHeight:(CGFloat)panelHeight
 {
-    CGFloat exposed = MAX(0.0, _mapView.bounds.size.height - panelHeight);
+    CGFloat exposed = MAX(0.0, self.view.bounds.size.height - panelHeight);
     CGFloat inset = 8.0;
     _locationButton.frame = CGRectMake(inset, MAX(inset, exposed - RMLocationButtonSize - inset),
                                        RMLocationButtonSize, RMLocationButtonSize);
@@ -1019,7 +1033,12 @@ static UIActionSheet *RMBusDirectionSheet(NSArray *groups, id<UIActionSheetDeleg
 
 - (void)chooseDirection:(UIBarButtonItem *)item
 {
-    [RMBusDirectionSheet(_directionGroups, self) showFromTabBar:self.tabBarController.tabBar];
+    UIActionSheet *sheet = RMBusDirectionSheet(_directionGroups, self);
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+        [sheet showFromBarButtonItem:item animated:YES];
+    } else {
+        [sheet showFromTabBar:self.tabBarController.tabBar];
+    }
 }
 
 - (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex

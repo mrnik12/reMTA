@@ -1,6 +1,7 @@
 #import "RMStationSearchViewController.h"
 #import "RMStationDetailsViewController.h"
 #import "RMStationListCell.h"
+#import "RMSearchKeyboard.h"
 #import "RMSubwayStation.h"
 
 @interface RMStationSearchViewController () <UISearchBarDelegate>
@@ -27,6 +28,7 @@
     self.tableView.rowHeight = 48.0;
     self.tableView.tableFooterView = [[UIView alloc] initWithFrame:(CGRect){0}];
     self.stationSearchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0.0, 0.0, self.view.bounds.size.width, 44.0)];
+    self.stationSearchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.stationSearchBar.placeholder = @"Station name";
     self.stationSearchBar.autocorrectionType = UITextAutocorrectionTypeNo;
     self.stationSearchBar.delegate = self;
@@ -59,8 +61,7 @@
 - (void)keyboardChanged:(NSNotification *)notification
 {
     CGRect keyboard = [[[notification userInfo] objectForKey:UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    CGRect local = [self.view convertRect:keyboard fromView:nil];
-    CGFloat bottom = MAX(0.0, self.view.bounds.origin.y + self.view.bounds.size.height - local.origin.y);
+    CGFloat bottom = RMSearchKeyboardBottomInset(self.view, keyboard);
     UIEdgeInsets insets = UIEdgeInsetsMake(0.0, 0.0, bottom, 0.0);
     self.tableView.contentInset = insets;
     self.tableView.scrollIndicatorInsets = insets;
