@@ -1,6 +1,6 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
-@interface RMPlaceholderViewController : UIViewController
+@interface RMPlaceholderViewController : RMViewController
 
 - (instancetype)initWithTitle:(NSString *)title;
 

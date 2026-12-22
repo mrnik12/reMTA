@@ -1,3 +1,4 @@
+#import "RMPlatformUI.h"
 #import "RMAppDelegate.h"
 #import "RMBusViewController.h"
 #import "RMMoreViewController.h"
@@ -20,12 +21,17 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
-        // Tint UIKit's standard bar artwork to match the iPhone's blue-gray chrome.
-        UIColor *barTint = [UIColor colorWithRed:109.0 / 255.0 green:132.0 / 255.0
-                                           blue:162.0 / 255.0 alpha:1.0];
-        [[UINavigationBar appearance] setTintColor:barTint];
-        [[UIToolbar appearance] setTintColor:barTint];
+    if (RMUsesIOS6UIKit()) {
+        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+            // Match the iPhone's blue-gray chrome with UIKit's standard bar artwork.
+            UIColor *barTint = [UIColor colorWithRed:109.0 / 255.0 green:132.0 / 255.0
+                                               blue:162.0 / 255.0 alpha:1.0];
+            [[UINavigationBar appearance] setTintColor:barTint];
+            [[UIToolbar appearance] setTintColor:barTint];
+        }
+    } else {
+        RMInstallIOS5BarAppearance();
+        [application setStatusBarStyle:UIStatusBarStyleDefault animated:NO];
     }
 
     RMSubwayViewController *subway = [[RMSubwayViewController alloc] init];
@@ -36,9 +42,11 @@
 
     UINavigationController *moreNavigation = [[UINavigationController alloc] initWithRootViewController:more];
     moreNavigation.tabBarItem = [[UITabBarItem alloc] initWithTabBarSystemItem:UITabBarSystemItemMore tag:0];
-    // Lower the system ellipsis to the visual center of the taller route icons.
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) {
-        moreNavigation.tabBarItem.imageInsets = UIEdgeInsetsMake(6.0, 0.0, -6.0, 0.0);
+    if (RMUsesIOS6UIKit()) {
+        // Lower the system ellipsis to the visual center of the taller route icons.
+        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) {
+            moreNavigation.tabBarItem.imageInsets = UIEdgeInsetsMake(6.0, 0.0, -6.0, 0.0);
+        }
     }
 
     UITabBarController *tabs = [[UITabBarController alloc] init];

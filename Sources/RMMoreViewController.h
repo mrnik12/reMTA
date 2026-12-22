@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
-@interface RMMoreViewController : UITableViewController
+@interface RMMoreViewController : RMTableViewController
 @end

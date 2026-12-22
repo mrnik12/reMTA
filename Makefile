@@ -1,11 +1,11 @@
 THEOS ?= /opt/theos
 ARCHS = armv7
-TARGET = iphone:clang:6.1:6.0
+TARGET = iphone:clang:6.1:5.1
 
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = reMTA
-reMTA_FILES = Sources/main.m Sources/RMAppDelegate.m Sources/RMMoreViewController.m Sources/RMSubwayViewController.m Sources/RMGTFSRealtime.c \
+reMTA_FILES = Sources/main.m Sources/RMPlatformUI.m Sources/RMAppDelegate.m Sources/RMMoreViewController.m Sources/RMSubwayViewController.m Sources/RMGTFSRealtime.c \
 	Sources/RMSubwayStation.m Sources/RMLiveSubwayFeed.m Sources/RMRouteBulletsView.m \
 	Sources/RMStationDetailsViewController.m Sources/RMStationListCell.m Sources/RMStationSearchViewController.m \
 	Sources/RMSubwayJourney.m Sources/RMSubwayJourneyViewController.m Sources/RMTransitMap.m Sources/RMTransitMapView.m Sources/RMTransitRouteView.m \
@@ -14,7 +14,7 @@ reMTA_FILES = Sources/main.m Sources/RMAppDelegate.m Sources/RMMoreViewControlle
 	Sources/RMBusRoutes.m Sources/RMBusTime.m Sources/RMBusViewController.m Sources/RMMapLocation.m \
 	Sources/RMBusNearbyPanel.m
 reMTA_FRAMEWORKS = UIKit Foundation MapKit CoreLocation CoreGraphics CoreText QuartzCore GLKit OpenGLES
-reMTA_CFLAGS = -fobjc-arc -Wall -Wextra
+reMTA_CFLAGS = -fobjc-arc -Wall -Wextra -Werror=unguarded-availability
 reMTA_LDFLAGS = -Wl,-dead_strip
 
 include $(THEOS_MAKE_PATH)/application.mk

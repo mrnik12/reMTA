@@ -1,3 +1,4 @@
+#import "RMPlatformUI.h"
 #import "RMTransitMapView.h"
 #import "RMSubwayStation.h"
 #import "RMRouteBulletsView.h"
@@ -184,6 +185,115 @@ static BOOL RMLabelFits(CGRect candidate, CGRect area, CGRect occupied[],
 - (void)setMaximumWidth:(float)width;
 - (void)setCanAnchorFromBottom:(BOOL)allow;
 - (void)setAnchorPoint:(CGPoint)point boundaryRect:(CGRect)bounds animate:(BOOL)animated;
+@end
+
+// The iOS 5 map bubble uses a glossy black face and UIKit's blue detail button.
+@interface RMClassicStationCallout : UIControl <RMNativeStationCallout>
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *subtitle;
+@property (nonatomic, strong) UIView *rightView;
+@property (nonatomic) float maximumWidth;
+@property (nonatomic) BOOL canAnchorFromBottom;
+@end
+
+@implementation RMClassicStationCallout {
+    UILabel *_titleLabel;
+    UILabel *_subtitleLabel;
+    CGFloat _tailX;
+    BOOL _belowPin;
+}
+
+static const CGFloat RMClassicBubbleHeight = 48.0;
+static const CGFloat RMClassicTailHeight = 9.0;
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.isAccessibilityElement = NO;
+        self.contentMode = UIViewContentModeRedraw;
+
+        _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _titleLabel.font = [UIFont boldSystemFontOfSize:16.0];
+        _titleLabel.textColor = [UIColor whiteColor];
+        _titleLabel.backgroundColor = [UIColor clearColor];
+        [self addSubview:_titleLabel];
+
+        _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _subtitleLabel.font = [UIFont systemFontOfSize:12.0];
+        _subtitleLabel.textColor = [UIColor colorWithWhite:0.87 alpha:1.0];
+        _subtitleLabel.backgroundColor = [UIColor clearColor];
+        [self addSubview:_subtitleLabel];
+    }
+    return self;
+}
+
+- (void)setRightView:(UIView *)rightView
+{
+    [_rightView removeFromSuperview];
+    _rightView = rightView;
+    if (rightView) {
+        [self addSubview:rightView];
+    }
+}
+
+- (void)setAnchorPoint:(CGPoint)point boundaryRect:(CGRect)bounds animate:(BOOL)animated
+{
+    _titleLabel.text = self.title;
+    _subtitleLabel.text = self.subtitle;
+    _subtitleLabel.hidden = !self.subtitle.length;
+    CGFloat textWidth = MAX([self.title sizeWithFont:_titleLabel.font].width,
+                            [self.subtitle sizeWithFont:_subtitleLabel.font].width);
+    CGFloat buttonWidth = 44.0;
+    CGFloat width = MIN(MIN(self.maximumWidth, 320.0), MAX(110.0, ceil(textWidth) + 10.0 + buttonWidth));
+    CGFloat height = RMClassicBubbleHeight + RMClassicTailHeight;
+    CGFloat left = MIN(CGRectGetMaxX(bounds) - width, MAX(CGRectGetMinX(bounds), point.x - width / 2.0));
+    _belowPin = point.y - height < CGRectGetMinY(bounds) && self.canAnchorFromBottom;
+    CGFloat top = _belowPin ? point.y : point.y - height;
+    self.frame = CGRectMake(left, top, width, height);
+    _tailX = MIN(width - 13.0, MAX(13.0, point.x - left));
+    self.hidden = top < CGRectGetMinY(bounds) || top + height > CGRectGetMaxY(bounds);
+
+    CGFloat bodyTop = _belowPin ? RMClassicTailHeight : 0.0;
+    CGFloat available = MAX(0.0, width - buttonWidth - 10.0);
+    _titleLabel.frame = CGRectMake(10.0, bodyTop + (_subtitleLabel.hidden ? 14.0 : 6.0), available, 20.0);
+    _subtitleLabel.frame = CGRectMake(10.0, bodyTop + 26.0, available, 16.0);
+    self.rightView.center = CGPointMake(width - buttonWidth / 2.0, bodyTop + RMClassicBubbleHeight / 2.0);
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect
+{
+    CGFloat bodyTop = _belowPin ? RMClassicTailHeight : 0.0;
+    CGFloat width = CGRectGetWidth(self.bounds);
+    CGRect body = CGRectMake(0.5, bodyTop + 0.5, width - 1.0, RMClassicBubbleHeight - 1.0);
+    UIBezierPath *shape = [UIBezierPath bezierPathWithRoundedRect:body cornerRadius:9.0];
+    CGFloat edge = _belowPin ? CGRectGetMinY(body) : CGRectGetMaxY(body);
+    CGFloat tip = _belowPin ? 0.5 : CGRectGetMaxY(self.bounds) - 0.5;
+    CGFloat overlap = _belowPin ? 1.0 : -1.0;
+    CGFloat halfTail = _belowPin ? 7.0 : -7.0;
+    [shape moveToPoint:CGPointMake(_tailX - halfTail, edge + overlap)];
+    [shape addLineToPoint:CGPointMake(_tailX, tip)];
+    [shape addLineToPoint:CGPointMake(_tailX + halfTail, edge + overlap)];
+    [shape closePath];
+
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(ctx);
+    [shape addClip];
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    const CGFloat tones[] = {0.40, 0.98, 0.23, 0.98, 0.13, 0.98, 0.05, 0.98};
+    const CGFloat stops[] = {0.0, 0.47, 0.49, 1.0};
+    CGGradientRef gloss = CGGradientCreateWithColorComponents(gray, tones, stops, 4);
+    CGContextDrawLinearGradient(ctx, gloss, CGPointMake(0.0, CGRectGetMinY(body)),
+        CGPointMake(0.0, CGRectGetMaxY(body)),
+        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(gloss);
+    CGColorSpaceRelease(gray);
+    CGContextRestoreGState(ctx);
+}
+
 @end
 
 static RMStreetMask *RMRenderStreetMask(MKMapRect viewport, double scale, BOOL buildings)
@@ -652,7 +762,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     BOOL shown[RMMaxStationDots];
     NSUInteger count = self.representedStations.count;
     for (NSUInteger index = 0; index < count; index++) {
-        points[index] = [self screenPointForStation:self.representedStations[index]];
+        points[index] = [self screenPointForStation:[self.representedStations objectAtIndex:index]];
     }
     if (self.busMode) {
         BOOL paired[RMMaxStationDots] = {NO};
@@ -661,7 +771,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
                 continue;
             }
             for (NSUInteger j = i + 1; j < count; j++) {
-                if (paired[j] || !RMBusStopsShareName(self.representedStations[i], self.representedStations[j])) {
+                if (paired[j] || !RMBusStopsShareName([self.representedStations objectAtIndex:i], [self.representedStations objectAtIndex:j])) {
                     continue;
                 }
                 CGFloat dx = points[j].x - points[i].x, dy = points[j].y - points[i].y;
@@ -684,7 +794,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
         }
     }
     for (NSUInteger index = 0; index < count; index++) {
-        UIButton *dot = self.dots[index];
+        UIButton *dot = [self.dots objectAtIndex:index];
         CGPoint point = points[index];
         shown[index] = opacity > 0.01 && CGRectContainsPoint(area, point);
         dot.hidden = !shown[index];
@@ -748,7 +858,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
                 CGFloat dx = point.x - placed[index].x, dy = point.y - placed[index].y;
                 CGFloat spacing = self.busMode ? RMBusPinSpacing : 34.0;
                 if (dx * dx + dy * dy < spacing * spacing &&
-                    !(self.busMode && RMBusStopsShareName(station, stations[index]))) {
+                    !(self.busMode && RMBusStopsShareName(station, [stations objectAtIndex:index]))) {
                     crowded = YES;
                     break;
                 }
@@ -810,7 +920,12 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
         return;
     }
     if (!self.callout) {
-        Class calloutClass = NSClassFromString(@"UICalloutView");
+        Class calloutClass;
+        if (RMUsesIOS6UIKit()) {
+            calloutClass = NSClassFromString(@"UICalloutView");
+        } else {
+            calloutClass = [RMClassicStationCallout class];
+        }
         if (![calloutClass isSubclassOfClass:[UIControl class]] ||
             ![calloutClass instancesRespondToSelector:@selector(setAnchorPoint:boundaryRect:animate:)] ||
             ![calloutClass instancesRespondToSelector:@selector(setMaximumWidth:)] ||
@@ -843,13 +958,13 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
         RMBusMapStop *busStop = (RMBusMapStop *)station;
         NSArray *directions = busStop.focusedDirection ? @[busStop.focusedDirection] : [busStop routeDirections];
         if (directions.count) {
-            NSDictionary *direction = directions[0];
-            RMBusRoute *route = self.routeView.busRoute ?: direction[@"route"];
-            NSString *travel = RMBusTravelDirection(route, direction, busStop.stop[0]);
+            NSDictionary *direction = [directions objectAtIndex:0];
+            RMBusRoute *route = self.routeView.busRoute ?: [direction objectForKey:@"route"];
+            NSString *travel = RMBusTravelDirection(route, direction, [busStop.stop objectAtIndex:0]);
             if (travel.length) {
                 title = [NSString stringWithFormat:@"%@ · %@", travel, title];
             }
-            NSString *terminal = [direction[@"terminal"] stringByReplacingOccurrencesOfString:@" (Last stop)" withString:@""];
+            NSString *terminal = [[direction objectForKey:@"terminal"] stringByReplacingOccurrencesOfString:@" (Last stop)" withString:@""];
             subtitle = [NSString stringWithFormat:@"%@ toward %@", route.code, terminal];
         }
     }
@@ -865,7 +980,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
     CGPoint point = [self screenPointForStation:self.selectedStation];
     NSUInteger index = [self.representedStations indexOfObjectIdenticalTo:self.selectedStation];
     if (index != NSNotFound) {
-        point = [(UIButton *)self.dots[index] center];
+        point = [(UIButton *)[self.dots objectAtIndex:index] center];
     }
     CGFloat exposed = MIN(self.exposedHeight, self.bounds.size.height);
     CGRect usable = CGRectInset(CGRectMake(0.0, 0.0, self.bounds.size.width, exposed), 5.0, 3.0);
@@ -874,7 +989,7 @@ static double RMStreetScale(double cameraScale, BOOL buildings)
         [self.callout setMaximumWidth:usable.size.width];
         [self.callout setAnchorPoint:point boundaryRect:usable animate:NO];
         [self bringSubviewToFront:self.callout];
-        if (animated && [UIView areAnimationsEnabled]) {
+        if (animated && !self.callout.hidden && [UIView areAnimationsEnabled]) {
             [self.callout layoutIfNeeded];
             [self animateCalloutFromPoint:point];
         }

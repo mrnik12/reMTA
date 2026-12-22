@@ -12,6 +12,12 @@
     <array>
         <string>Icon</string>
     </array>
+    <key>CFBundleIconFiles~ipad</key>
+    <array>
+        <string>Icon-iPad</string>
+        <string>Icon-Small-50</string>
+        <string>Icon-Small</string>
+    </array>
     <key>CFBundleIcons</key>
     <dict>
         <key>CFBundlePrimaryIcon</key>
@@ -43,17 +49,17 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.8.5</string>
+    <string>0.9.0</string>
     <key>CFBundleSupportedPlatforms</key>
     <array>
         <string>iPhoneOS</string>
     </array>
     <key>CFBundleVersion</key>
-    <string>48</string>
+    <string>58</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>MinimumOSVersion</key>
-    <string>6.0</string>
+    <string>5.1</string>
     <key>RMBusArrivalsURL</key>
     <string>https://remta-bus-arrivals.nikolozpython.workers.dev/v1/bus-arrivals</string>
     <key>NSLocationUsageDescription</key>

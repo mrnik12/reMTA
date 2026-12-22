@@ -1,12 +1,12 @@
 Package: org.remta.app
 Name: reMTA
-Version: 0.8.5
+Version: 0.9.0
 Architecture: iphoneos-arm
-Description: Unofficial public beta for NYC subway and bus information on iOS 6.
+Description: Unofficial public beta for NYC subway and bus information on iOS 5 and 6.
  Subway and bus maps, live arrivals, and service alerts. Some features are still in development.
 Maintainer: reMTA
 Author: mrnik12
 Section: Applications
-Depends: firmware (>= 6.0)
+Depends: firmware (>= 5.1)
 Icon: file:///Applications/reMTA.app/Icon.png
 Depiction: https://mrnik12.github.io/repo/remta.html

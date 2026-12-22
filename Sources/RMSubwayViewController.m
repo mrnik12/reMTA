@@ -14,7 +14,7 @@
 
 enum { RMNearbyStationLimit = 5 };
 
-@interface RMFavoriteStationsController : UITableViewController
+@interface RMFavoriteStationsController : RMTableViewController
 @end
 
 @implementation RMFavoriteStationsController {
@@ -52,7 +52,7 @@ enum { RMNearbyStationLimit = 5 };
     if (!cell) {
         cell = [[RMStationListCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"FavoriteStation"];
     }
-    [cell displayStation:_stations[path.row] showBorough:YES];
+    [cell displayStation:[_stations objectAtIndex:path.row] showBorough:YES];
     return cell;
 }
 
@@ -60,7 +60,7 @@ enum { RMNearbyStationLimit = 5 };
 {
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (_stations.count) {
-        RMStationDetailsViewController *details = [[RMStationDetailsViewController alloc] initWithStation:_stations[path.row]];
+        RMStationDetailsViewController *details = [[RMStationDetailsViewController alloc] initWithStation:[_stations objectAtIndex:path.row]];
         [self.navigationController pushViewController:details animated:YES];
     }
 }
@@ -153,13 +153,16 @@ static const CGSize RMStationPopoverContentSize = {360.0, 460.0};
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemSearch
         target:self action:@selector(searchStations)];
     self.navigationItem.rightBarButtonItem.accessibilityLabel = @"Search subway stations";
-    UIBarButtonItem *favorites = [[UIBarButtonItem alloc] initWithTitle:@"★" style:UIBarButtonItemStyleBordered
+    UIBarButtonItem *favorites = [[UIBarButtonItem alloc] initWithImage:RMFavoriteBarImage(YES) style:UIBarButtonItemStyleBordered
         target:self action:@selector(showFavoriteStations)];
-    favorites.width = 30.0;
+    favorites.width = 24.0;
+    self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Map"
+        style:UIBarButtonItemStyleBordered target:nil action:NULL];
     favorites.accessibilityLabel = @"Favorite subway stations";
     self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem, favorites];
     self.mapView = [[RMTransitMapView alloc] initWithFrame:(CGRect){0}];
     self.mapView.delegate = self;
+    self.mapView.line = self.focusedLine;
     self.mapView.stationCandidates = self.focusedStations ?: RMSubwayStations();
     [self.view addSubview:self.mapView];
 
@@ -185,6 +188,7 @@ static const CGSize RMStationPopoverContentSize = {360.0, 460.0};
     title.textColor = [UIColor whiteColor];
     title.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.55];
     title.shadowOffset = CGSizeMake(0.0, -1.0);
+    RMStyleMapDrawerBar(self.panelToolbar, title);
     UIBarButtonItem *heading = [[UIBarButtonItem alloc] initWithCustomView:title];
     UIBarButtonItem *space = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace
                                                                         target:nil action:NULL];
@@ -280,6 +284,24 @@ static const CGSize RMStationPopoverContentSize = {360.0, 460.0};
     [super willRotateToInterfaceOrientation:orientation duration:duration];
     // The pin can move behind the drawer as the map changes shape.
     [self dismissStationPopoverAnimated:NO];
+}
+
+- (void)viewDidUnload
+{
+    [super viewDidUnload];
+    // iOS 5 can unload an off-screen tab. Release its GL view and rebuild the layout on return.
+    self.mapView.delegate = nil;
+    self.stationTable.dataSource = nil;
+    self.stationTable.delegate = nil;
+    self.mapView = nil;
+    self.stationTable = nil;
+    self.panel = nil;
+    self.panelToolbar = nil;
+    self.panelGrip = nil;
+    self.panelButton = nil;
+    self.locationButton = nil;
+    self.layoutSize = CGSizeZero;
+    self.fitInitialStations = NO;
 }
 
 - (void)didReceiveMemoryWarning
@@ -419,8 +441,8 @@ static const CGSize RMStationPopoverContentSize = {360.0, 460.0};
     BOOL full = self.panelPosition == RMPanelPositionFull;
     self.panelButton.title = RMPanelButtonTitle(self.panelPosition);
     self.panelButton.accessibilityLabel = full ? @"Collapse station panel" : @"Expand station panel";
-    self.panelButton.accessibilityValue = @[@"Collapsed", @"Partially expanded", @"Expanded",
-                                            @"Full station list"][self.panelPosition];
+    self.panelButton.accessibilityValue = [@[@"Collapsed", @"Partially expanded", @"Expanded",
+                                            @"Full station list"] objectAtIndex:self.panelPosition];
 }
 
 - (void)snapPanelToPosition:(RMPanelPosition)position completion:(void (^)(void))completion
@@ -597,7 +619,7 @@ static double RMStationDistanceSquared(RMSubwayStation *station, CLLocationCoord
     NSSet *favorites = RMFavoriteSubwayStations();
     // Keep a small sorted list in one pass when the camera settles.
     for (NSUInteger index = 0; index < candidates.count; index++) {
-        RMSubwayStation *station = candidates[index];
+        RMSubwayStation *station = [candidates objectAtIndex:index];
         double distance = RMStationDistanceSquared(station, focus);
         if (distance > maximumDistanceSquared) {
             continue;
@@ -620,7 +642,7 @@ static double RMStationDistanceSquared(RMSubwayStation *station, CLLocationCoord
     }
     NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:count];
     for (NSUInteger index = 0; index < count; index++) {
-        [ordered addObject:candidates[indices[index]]];
+        [ordered addObject:[candidates objectAtIndex:indices[index]]];
     }
     if (![self.stations isEqualToArray:ordered]) {
         self.stations = ordered;
@@ -739,7 +761,7 @@ static double RMStationDistanceSquared(RMSubwayStation *station, CLLocationCoord
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if ((NSUInteger)indexPath.row < self.stations.count) {
-        [self showStationDetails:self.stations[indexPath.row]];
+        [self showStationDetails:[self.stations objectAtIndex:indexPath.row]];
     }
 }
 

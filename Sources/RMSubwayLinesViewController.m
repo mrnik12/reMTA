@@ -8,7 +8,7 @@
 
 static const NSInteger RMLineFavoriteRow = 1;
 
-@interface RMLineStationsViewController : UITableViewController
+@interface RMLineStationsViewController : RMTableViewController
 @property (nonatomic, strong) RMTransitLine *line;
 @property (nonatomic, copy) RMTransitLineSelection selection;
 @property (nonatomic, copy) NSArray *boroughs;

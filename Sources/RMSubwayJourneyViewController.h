@@ -1,8 +1,8 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
 @class RMSubwayArrival;
 
-@interface RMSubwayJourneyViewController : UITableViewController
+@interface RMSubwayJourneyViewController : RMTableViewController
 
 - (instancetype)initWithArrival:(RMSubwayArrival *)arrival;
 

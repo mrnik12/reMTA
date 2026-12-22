@@ -23,7 +23,7 @@
     label.text = @"Coming in a later build";
     label.font = [UIFont systemFontOfSize:17.0];
     label.textColor = [UIColor whiteColor];
-    label.textAlignment = NSTextAlignmentCenter;
+    label.textAlignment = UITextAlignmentCenter;
     [self.view addSubview:label];
 }
 

@@ -79,7 +79,7 @@ static NSDictionary *RMAlertTextAttributes(UIFont *font, UIColor *color)
         for (CFIndex runIndex = 0; runIndex < CFArrayGetCount(runs); runIndex++) {
             CTRunRef run = CFArrayGetValueAtIndex(runs, runIndex);
             NSDictionary *attributes = (__bridge NSDictionary *)CTRunGetAttributes(run);
-            UIImage *image = attributes[RMInlineRouteImageAttribute];
+            UIImage *image = [attributes objectForKey:RMInlineRouteImageAttribute];
             if (image && CTRunGetGlyphCount(run)) {
                 CGPoint position;
                 CTRunGetPositions(run, CFRangeMake(0, 1), &position);
@@ -110,8 +110,8 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
         NSString *spokenRoute = [NSString stringWithFormat:@"%@ train", route];
         if ([route isEqualToString:@"H"] || [route isEqualToString:@"FS"] || [route isEqualToString:@"GS"]) {
             bullet = @"S";
-            spokenRoute = @{@"H": @"Rockaway Shuttle", @"FS": @"Franklin Avenue Shuttle",
-                            @"GS": @"42nd Street Shuttle"}[route];
+            spokenRoute = [@{@"H": @"Rockaway Shuttle", @"FS": @"Franklin Avenue Shuttle",
+                            @"GS": @"42nd Street Shuttle"} objectForKey:route];
         } else if ([route isEqualToString:@"SI"] || [route isEqualToString:@"SIR"]) {
             bullet = @"SIR";
             spokenRoute = @"Staten Island Railway";
@@ -244,8 +244,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.refreshControl = [[UIRefreshControl alloc] init];
-    [self.refreshControl addTarget:self action:@selector(refreshAlerts) forControlEvents:UIControlEventValueChanged];
+    [self setManualRefreshAction:@selector(refreshAlerts) enabled:YES];
     if (self.transitLine || self.busRoute) {
         UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, self.tableView.bounds.size.width, 44.0)];
         CGFloat left = 19.0;
@@ -294,8 +293,9 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
     NSString *routeKey = self.busRoute.routeID ?: self.transitLine.routeID ?: self.line;
     void (^finish)(NSDictionary *) = ^(NSDictionary *alertsByLine) {
         RMSubwayAlertViewController *current = controller;
-        NSArray *alerts = alertsByLine[routeKey];
-        NSString *status = alertsByLine ? @"No current service alerts." : @"Service alerts unavailable. Pull to retry.";
+        NSArray *alerts = [alertsByLine objectForKey:routeKey];
+        NSString *unavailable = @"Service alerts unavailable. Pull to retry.";
+        NSString *status = alertsByLine ? @"No current service alerts." : unavailable;
         BOOL changed = (current.alerts != alerts && ![current.alerts isEqualToArray:alerts]) ||
             ![current.statusText isEqualToString:status];
         current.loadingAlerts = NO;
@@ -304,7 +304,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
             [current setDisplayedAlerts:alerts];
             [current.tableView reloadData];
         }
-        [current.refreshControl endRefreshing];
+        [current endManualRefresh];
     };
     if (self.busRoute) {
         [RMSubwayAlerts loadBusByRouteWithCompletion:finish];
@@ -375,7 +375,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
     if (!self.alerts.count) {
         return nil;
     }
-    RMSubwayAlert *alert = self.alerts[section];
+    RMSubwayAlert *alert = [self.alerts objectAtIndex:section];
     return alert.category.length ? alert.category : @"Service Alert";
 }
 
@@ -405,7 +405,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
     if (!self.alerts.count) {
         return tableView.rowHeight;
     }
-    RMAlertTextLayout *layout = self.textLayouts[indexPath.section];
+    RMAlertTextLayout *layout = [self.textLayouts objectAtIndex:indexPath.section];
     return MAX(44.0, [layout heightAtWidth:[self textWidthForTableView:tableView]] + 2.0 * RMAlertInset);
 }
 
@@ -429,7 +429,7 @@ static void RMAppendAlertText(NSMutableAttributedString *output, NSMutableString
     if (!cell) {
         cell = [[RMAlertTextCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
     }
-    RMAlertTextLayout *layout = self.textLayouts[indexPath.section];
+    RMAlertTextLayout *layout = [self.textLayouts objectAtIndex:indexPath.section];
     cell.textWidth = [self textWidthForTableView:tableView];
     cell.alertTextView.layout = layout;
     cell.accessibilityLabel = layout.spokenText;

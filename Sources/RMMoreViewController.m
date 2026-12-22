@@ -1,6 +1,6 @@
 #import "RMMoreViewController.h"
 
-@interface RMAboutViewController : UITableViewController
+@interface RMAboutViewController : RMTableViewController
 @end
 
 @implementation RMAboutViewController
@@ -24,6 +24,25 @@
 }
 
 @end
+
+// The legacy toolchain lacks Clang's availability runtime. The OS check guards these calls.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+static NSString *RMMapSizeText(long long bytes)
+{
+    if (RMUsesIOS6UIKit()) {
+        return [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile];
+    }
+    if (bytes >= 1000000) {
+        return [NSString localizedStringWithFormat:@"%.1f MB", bytes / 1000000.0];
+    }
+    if (bytes >= 1000) {
+        return [NSString localizedStringWithFormat:@"%.0f KB", bytes / 1000.0];
+    }
+    return [NSString localizedStringWithFormat:@"%lld B", bytes];
+}
+
+#pragma clang diagnostic pop
 
 static NSArray *RMOfficialMaps(BOOL busMaps)
 {
@@ -55,7 +74,7 @@ static NSMutableSet *RMOfflineMapDownloads(void)
 
 static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
 
-@interface RMOfficialMapViewController : UIViewController <UIActionSheetDelegate>
+@interface RMOfficialMapViewController : RMViewController <UIActionSheetDelegate>
 - (instancetype)initWithBusMaps:(BOOL)busMaps;
 @end
 
@@ -100,11 +119,20 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidUnload
+{
+    [super viewDidUnload];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:RMOfflineMapsChanged object:nil];
+    [_messageView stopLoading];
+    _messageView = nil;
+    _downloadIndicator = nil;
+}
+
 - (void)displaySelectedMap
 {
-    NSArray *map = _maps[_selectedMap];
-    self.title = map[0];
-    NSString *mapID = map[1];
+    NSArray *map = [_maps objectAtIndex:_selectedMap];
+    self.title = [map objectAtIndex:0];
+    NSString *mapID = [map objectAtIndex:1];
     NSString *path = RMOfflineMapPath(mapID);
     [_downloadIndicator stopAnimating];
     if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
@@ -152,10 +180,10 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
 
 - (void)mapDownloadFinished:(NSNotification *)notification
 {
-    if (![_maps[_selectedMap][1] isEqualToString:notification.object]) {
+    if (![[[_maps objectAtIndex:_selectedMap] objectAtIndex:1] isEqualToString:notification.object]) {
         return;
     }
-    if ([notification.userInfo[@"saved"] boolValue]) {
+    if ([[notification.userInfo objectForKey:@"saved"] boolValue]) {
         [self displaySelectedMap];
     } else {
         [_downloadIndicator stopAnimating];
@@ -168,7 +196,7 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
     UIActionSheet *options = [[UIActionSheet alloc] initWithTitle:@"Official MTA Maps" delegate:self
         cancelButtonTitle:nil destructiveButtonTitle:nil otherButtonTitles:nil];
     for (NSArray *map in _maps) {
-        [options addButtonWithTitle:map[0]];
+        [options addButtonWithTitle:[map objectAtIndex:0]];
     }
     options.cancelButtonIndex = [options addButtonWithTitle:@"Cancel"];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
@@ -188,7 +216,7 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
 
 @end
 
-@interface RMMapStorageController : UITableViewController
+@interface RMMapStorageController : RMTableViewController
 @end
 
 @implementation RMMapStorageController {
@@ -207,6 +235,12 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidUnload
+{
+    [super viewDidUnload];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:RMOfflineMapsChanged object:nil];
+}
+
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
@@ -217,7 +251,7 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
 {
     NSMutableArray *downloaded = [NSMutableArray array];
     for (NSArray *map in [RMOfficialMaps(NO) arrayByAddingObjectsFromArray:RMOfficialMaps(YES)]) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:RMOfflineMapPath(map[1])]) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:RMOfflineMapPath([map objectAtIndex:1])]) {
             [downloaded addObject:map];
         }
     }
@@ -249,12 +283,11 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     if (_downloadedMaps.count) {
-        NSArray *map = _downloadedMaps[indexPath.row];
-        NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:RMOfflineMapPath(map[1]) error:nil];
-        cell.textLabel.text = map[0];
+        NSArray *map = [_downloadedMaps objectAtIndex:indexPath.row];
+        NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:RMOfflineMapPath([map objectAtIndex:1]) error:nil];
+        cell.textLabel.text = [map objectAtIndex:0];
         cell.textLabel.adjustsFontSizeToFitWidth = YES;
-        cell.detailTextLabel.text = [NSByteCountFormatter stringFromByteCount:[attributes[NSFileSize] longLongValue]
-            countStyle:NSByteCountFormatterCountStyleFile];
+        cell.detailTextLabel.text = RMMapSizeText([[attributes objectForKey:NSFileSize] longLongValue]);
     } else {
         cell.textLabel.text = @"No downloaded maps";
     }
@@ -272,8 +305,8 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
     if (style != UITableViewCellEditingStyleDelete) {
         return;
     }
-    NSArray *map = _downloadedMaps[indexPath.row];
-    if (![[NSFileManager defaultManager] removeItemAtPath:RMOfflineMapPath(map[1]) error:nil]) {
+    NSArray *map = [_downloadedMaps objectAtIndex:indexPath.row];
+    if (![[NSFileManager defaultManager] removeItemAtPath:RMOfflineMapPath([map objectAtIndex:1]) error:nil]) {
         [[[UIAlertView alloc] initWithTitle:@"Could Not Delete Map" message:@"Try again."
             delegate:nil cancelButtonTitle:@"OK" otherButtonTitles:nil] show];
     }
@@ -301,7 +334,7 @@ static NSString * const RMOfflineMapsChanged = @"RMOfflineMapsChanged";
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.textLabel.text = @[@"Subway Map", @"Bus Map", @"Storage", @"About"][indexPath.row];
+    cell.textLabel.text = [@[@"Subway Map", @"Bus Map", @"Storage", @"About"] objectAtIndex:indexPath.row];
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }

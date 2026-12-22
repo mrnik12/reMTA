@@ -3,6 +3,7 @@
 #import "RMBusTime.h"
 #import "RMRouteFavorites.h"
 #import "RMMapDrawer.h"
+#import "RMPlatformUI.h"
 
 enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
 
@@ -62,6 +63,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
         heading.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.55];
         heading.shadowOffset = CGSizeMake(0.0, -1.0);
         heading.font = [UIFont boldSystemFontOfSize:16.0];
+        RMStyleMapDrawerBar(self.toolbar, heading);
         UIBarButtonItem *title = [[UIBarButtonItem alloc] initWithCustomView:heading];
         UIBarButtonItem *space = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemFlexibleSpace target:nil action:NULL];
         self.toggleButton = [[UIBarButtonItem alloc] initWithTitle:@"Expand" style:UIBarButtonItemStyleBordered
@@ -159,8 +161,8 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     self.toggleButton.title = RMPanelButtonTitle(self.position);
     self.toggleButton.accessibilityLabel = self.position == RMPanelPositionFull
         ? @"Collapse nearby arrivals" : @"Expand nearby arrivals";
-    self.toggleButton.accessibilityValue = @[@"Collapsed", @"Partially expanded", @"Expanded",
-                                             @"Full view"][self.position];
+    self.toggleButton.accessibilityValue = [@[@"Collapsed", @"Partially expanded", @"Expanded",
+                                             @"Full view"] objectAtIndex:self.position];
 }
 
 - (void)moveToHeight:(CGFloat)height
@@ -294,7 +296,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     NSArray *favoriteStops = RMBusFavoriteStops();
     NSMutableSet *stopIDs = [NSMutableSet set];
     for (NSDictionary *entry in favoriteStops) {
-        [stopIDs addObject:@([entry[@"stop"] integerValue])];
+        [stopIDs addObject:@([[entry objectForKey:@"stop"] integerValue])];
     }
     NSArray *stops = RMBusNearbyStopsIncluding(
         MKMapRectMake(center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius), stopIDs);
@@ -308,17 +310,17 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
             continue;
         }
         BOOL ordinaryCandidate = stopCount++ < 18;
-        if (!ordinaryCandidate && ![stopIDs containsObject:@([stop.stop[0] integerValue])]) {
+        if (!ordinaryCandidate && ![stopIDs containsObject:@([[stop.stop objectAtIndex:0] integerValue])]) {
             continue;
         }
         for (NSDictionary *direction in [stop routeDirections]) {
-            RMBusRoute *route = direction[@"route"];
-            NSString *service = [NSString stringWithFormat:@"%@/%@", route.routeID, direction[@"direction"]];
+            RMBusRoute *route = [direction objectForKey:@"route"];
+            NSString *service = [NSString stringWithFormat:@"%@/%@", route.routeID, [direction objectForKey:@"direction"]];
             RMBusPreview *preview = [[RMBusPreview alloc] init];
             preview.stop = stop;
             preview.direction = direction;
-            preview.key = [NSString stringWithFormat:@"%@/%@", stop.stop[0], service];
-            if (RMBusFavoriteStopIndex(favoriteStops, route.routeID, stop.stop[0], direction[@"direction"]) != NSNotFound) {
+            preview.key = [NSString stringWithFormat:@"%@/%@", [stop.stop objectAtIndex:0], service];
+            if (RMBusFavoriteStopIndex(favoriteStops, route.routeID, [stop.stop objectAtIndex:0], [direction objectForKey:@"direction"]) != NSNotFound) {
                 [saved addObject:preview];
             }
             if (!ordinaryCandidate) {
@@ -339,7 +341,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
         if (previews.count == RMBusPreviewCount) {
             break;
         }
-        NSString *stopID = preview.stop.stop[0];
+        NSString *stopID = [preview.stop.stop objectAtIndex:0];
         if (previews.count < compactRows || ![represented containsObject:stopID]) {
             [previews addObject:preview];
             [represented addObject:stopID];
@@ -352,7 +354,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     }
     if (previews.count < RMBusPreviewCount) {
         for (RMBusPreview *preview in repeatServices) {
-            NSString *stopID = preview.stop.stop[0];
+            NSString *stopID = [preview.stop.stop objectAtIndex:0];
             if (![represented containsObject:stopID]) {
                 [previews addObject:preview];
                 [represented addObject:stopID];
@@ -372,7 +374,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     NSMutableArray *others = [NSMutableArray array];
     NSMutableSet *includedKeys = [NSMutableSet set];
     for (RMBusPreview *preview in previews) {
-        RMBusRoute *route = preview.direction[@"route"];
+        RMBusRoute *route = [preview.direction objectForKey:@"route"];
         BOOL priority = [savedKeys containsObject:preview.key] ||
             [routeFavorites containsObject:RMBusFavoriteID(route.routeID)];
         [(priority ? favorites : others) addObject:preview];
@@ -430,7 +432,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
         if ((NSUInteger)path.row >= self.previews.count) {
             continue;
         }
-        RMBusPreview *candidate = self.previews[path.row];
+        RMBusPreview *candidate = [self.previews objectAtIndex:path.row];
         RMBusPredictionSnapshot *snapshot = [self.predictions objectForKey:candidate.key];
         NSTimeInterval age = snapshot ? now - snapshot.timestamp : INFINITY;
         if (age >= 60.0 && age > oldest) {
@@ -441,9 +443,9 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     if (preview) {
         self.loading = YES;
         [self.requestTimes addObject:@(now)];
-        RMBusRoute *route = preview.direction[@"route"];
+        RMBusRoute *route = [preview.direction objectForKey:@"route"];
         __weak RMBusNearbyPanel *weakSelf = self;
-        RMLoadBusArrivals(preview.stop.stop[0], route.routeID, preview.direction[@"direction"], ^(RMBusTimeResult result, NSArray *arrivals) {
+        RMLoadBusArrivals([preview.stop.stop objectAtIndex:0], route.routeID, [preview.direction objectForKey:@"direction"], ^(RMBusTimeResult result, NSArray *arrivals) {
             RMBusNearbyPanel *panel = weakSelf;
             if (!panel) {
                 return;
@@ -499,7 +501,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
     if (self.active && ![self isCollapsed] && !self.resizing && self.previews.count) {
         for (NSIndexPath *path in [self.table indexPathsForVisibleRows]) {
             if ((NSUInteger)path.row < self.previews.count) {
-                [self setCountdownForCell:[self.table cellForRowAtIndexPath:path] preview:self.previews[path.row]];
+                [self setCountdownForCell:[self.table cellForRowAtIndexPath:path] preview:[self.previews objectAtIndex:path.row]];
             }
         }
     }
@@ -532,16 +534,16 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
         UILabel *countdown = [[UILabel alloc] initWithFrame:CGRectMake(0.0, 0.0, 76.0, 43.0)];
         countdown.font = [UIFont boldSystemFontOfSize:12.0];
-        countdown.textAlignment = NSTextAlignmentRight;
+        countdown.textAlignment = UITextAlignmentRight;
         countdown.textColor = [UIColor colorWithRed:0.18 green:0.30 blue:0.46 alpha:1.0];
         countdown.backgroundColor = [UIColor clearColor];
         cell.accessoryView = countdown;
     }
-    RMBusPreview *preview = self.previews[indexPath.row];
-    RMBusRoute *route = preview.direction[@"route"];
+    RMBusPreview *preview = [self.previews objectAtIndex:indexPath.row];
+    RMBusRoute *route = [preview.direction objectForKey:@"route"];
     cell.imageView.image = RMBusRouteBadgeImage(route);
     cell.textLabel.text = preview.stop.title;
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"Toward %@", preview.direction[@"terminal"]];
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"Toward %@", [preview.direction objectForKey:@"terminal"]];
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", route.code,
         preview.stop.title, cell.detailTextLabel.text];
     [self setCountdownForCell:cell preview:preview];
@@ -564,7 +566,7 @@ enum { RMBusPreviewCount = 9, RMBusPreviewRequestsPerMinute = 9 };
 {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if ((NSUInteger)indexPath.row < self.previews.count && self.openArrivals) {
-        RMBusPreview *preview = self.previews[indexPath.row];
+        RMBusPreview *preview = [self.previews objectAtIndex:indexPath.row];
         self.openArrivals(preview.stop, preview.direction);
     }
 }

@@ -7,6 +7,7 @@
 @interface RMStationSearchViewController () <UISearchBarDelegate>
 @property (nonatomic, strong) UISearchBar *stationSearchBar;
 @property (nonatomic, copy) NSArray *results;
+@property (nonatomic, copy) NSString *unloadedSearchText;
 @property (nonatomic) BOOL focusedSearch;
 @end
 
@@ -30,6 +31,8 @@
     self.stationSearchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0.0, 0.0, self.view.bounds.size.width, 44.0)];
     self.stationSearchBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.stationSearchBar.placeholder = @"Station name";
+    self.stationSearchBar.text = self.unloadedSearchText;
+    self.unloadedSearchText = nil;
     self.stationSearchBar.autocorrectionType = UITextAutocorrectionTypeNo;
     self.stationSearchBar.delegate = self;
     self.tableView.tableHeaderView = self.stationSearchBar;
@@ -41,6 +44,15 @@
 {
     _stationSearchBar.delegate = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)viewDidUnload
+{
+    [super viewDidUnload];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:UIKeyboardWillChangeFrameNotification object:nil];
+    self.unloadedSearchText = self.stationSearchBar.text;
+    self.stationSearchBar.delegate = nil;
+    self.stationSearchBar = nil;
 }
 
 - (void)viewDidAppear:(BOOL)animated

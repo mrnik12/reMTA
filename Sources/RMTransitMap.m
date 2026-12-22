@@ -120,13 +120,13 @@ static void RMLoadTransitMap(void)
         NSMutableDictionary *localLines = [NSMutableDictionary dictionary];
         for (RMTransitLine *line in lines) {
             if ([RMSubwayBaseLine(line.routeID) isEqual:line.routeID]) {
-                localLines[line.routeID] = line;
+                [localLines setObject:line forKey:line.routeID];
             }
         }
         NSMutableArray *visibleLines = [NSMutableArray array];
         for (RMTransitLine *line in lines) {
             NSString *base = RMSubwayBaseLine(line.routeID);
-            RMTransitLine *local = localLines[base];
+            RMTransitLine *local = [localLines objectForKey:base];
             if (local && local != line) {
                 local.mask |= line.mask;
                 local.stationIDs = [local.stationIDs setByAddingObjectsFromSet:line.stationIDs];

@@ -1,5 +1,5 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
-@interface RMStatusViewController : UITableViewController
+@interface RMStatusViewController : RMTableViewController
 - (instancetype)init;
 @end

@@ -54,10 +54,10 @@ UIImage *RMBusRouteBadgeImage(RMBusRoute *route)
     UIFont *font = [UIFont boldSystemFontOfSize:13.0];
     CGFloat fontSize = font.pointSize;
     CGSize text = [route.code sizeWithFont:font minFontSize:8.0 actualFontSize:&fontSize forWidth:38.0
-                             lineBreakMode:NSLineBreakByTruncatingTail];
+                             lineBreakMode:UILineBreakModeTailTruncation];
     [route.code drawAtPoint:CGPointMake(floor((size.width - text.width) / 2.0),
                                        floor((size.height - text.height) / 2.0))
-                   forWidth:38.0 withFont:[font fontWithSize:fontSize] lineBreakMode:NSLineBreakByTruncatingTail];
+                   forWidth:38.0 withFont:[font fontWithSize:fontSize] lineBreakMode:UILineBreakModeTailTruncation];
     image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     if (image) {
@@ -76,21 +76,21 @@ NSArray *RMBusRoutes(void)
         NSMutableArray *items = [NSMutableArray arrayWithCapacity:catalog.count];
         for (NSDictionary *record in catalog) {
             RMBusRoute *route = [[RMBusRoute alloc] init];
-            route.routeID = record[@"id"];
-            NSString *catalogCode = record[@"code"];
+            route.routeID = [record objectForKey:@"id"];
+            NSString *catalogCode = [record objectForKey:@"code"];
             route.code = [catalogCode hasSuffix:@"-SBS"] ?
                 [[catalogCode substringToIndex:catalogCode.length - @"-SBS".length] stringByAppendingString:@"+"] :
                 catalogCode;
-            route.name = record[@"name"];
-            route.mapIndex = [record[@"mapIndex"] unsignedIntegerValue];
-            route.mapColor = [record[@"mapColor"] unsignedIntegerValue];
-            route.badgeColor = [(record[@"badgeColor"] ?: @0x0039A6) unsignedIntegerValue];
-            route.badgeTextColor = [(record[@"badgeTextColor"] ?: @0xFFFFFF) unsignedIntegerValue];
-            route.directionSummaries = record[@"directions"];
+            route.name = [record objectForKey:@"name"];
+            route.mapIndex = [[record objectForKey:@"mapIndex"] unsignedIntegerValue];
+            route.mapColor = [[record objectForKey:@"mapColor"] unsignedIntegerValue];
+            route.badgeColor = [([record objectForKey:@"badgeColor"] ?: @0x0039A6) unsignedIntegerValue];
+            route.badgeTextColor = [([record objectForKey:@"badgeTextColor"] ?: @0xFFFFFF) unsignedIntegerValue];
+            route.directionSummaries = [record objectForKey:@"directions"];
             NSString *localID = [route.routeID componentsSeparatedByString:@"_"].lastObject;
             NSString *service = [localID hasSuffix:@"+"] ? @"SBS Select Bus Service" : @"";
             route.searchText = [NSString stringWithFormat:@"%@ %@ %@ %@ %@ %@",
-                route.code, catalogCode, localID, route.name, record[@"description"], service];
+                route.code, catalogCode, localID, route.name, [record objectForKey:@"description"], service];
             [items addObject:route];
         }
         routes = [items copy];
@@ -100,24 +100,26 @@ NSArray *RMBusRoutes(void)
 
 NSString *RMBusTravelDirection(RMBusRoute *route, NSDictionary *group, NSString *stopID)
 {
-    NSArray *stops = group[@"stops"];
+    NSArray *stops = [group objectForKey:@"stops"];
     if (!stops) {
         for (NSDictionary *candidate in [route stopGroups]) {
-            if ([candidate[@"direction"] isEqual:group[@"direction"]]) {
-                stops = candidate[@"stops"];
+            if ([[candidate objectForKey:@"direction"] isEqual:[group objectForKey:@"direction"]]) {
+                stops = [candidate objectForKey:@"stops"];
                 break;
             }
         }
     }
     for (NSUInteger i = 0; i < stops.count; i++) {
-        NSArray *current = stops[i];
-        if (![current[0] isEqual:stopID] || stops.count < 2) {
+        NSArray *current = [stops objectAtIndex:i];
+        if (![[current objectAtIndex:0] isEqual:stopID] || stops.count < 2) {
             continue;
         }
-        NSArray *from = i + 1 < stops.count ? current : stops[i - 1];
-        NSArray *to = i + 1 < stops.count ? stops[i + 1] : current;
-        MKMapPoint a = MKMapPointForCoordinate(CLLocationCoordinate2DMake([from[2] doubleValue], [from[3] doubleValue]));
-        MKMapPoint b = MKMapPointForCoordinate(CLLocationCoordinate2DMake([to[2] doubleValue], [to[3] doubleValue]));
+        NSArray *from = i + 1 < stops.count ? current : [stops objectAtIndex:i - 1];
+        NSArray *to = i + 1 < stops.count ? [stops objectAtIndex:i + 1] : current;
+        MKMapPoint a = MKMapPointForCoordinate(CLLocationCoordinate2DMake(
+            [[from objectAtIndex:2] doubleValue], [[from objectAtIndex:3] doubleValue]));
+        MKMapPoint b = MKMapPointForCoordinate(CLLocationCoordinate2DMake(
+            [[to objectAtIndex:2] doubleValue], [[to objectAtIndex:3] doubleValue]));
         double dx = b.x - a.x, dy = a.y - b.y;
         if (hypot(dx, dy) < 8.0) {
             return nil;
@@ -154,11 +156,15 @@ typedef struct {
         if (links[index].routeIndex >= routes.count) {
             continue;
         }
-        RMBusRoute *route = routes[links[index].routeIndex];
+        RMBusRoute *route = [routes objectAtIndex:links[index].routeIndex];
         NSArray *groups = route.directionSummaries ?: [route stopGroups];
         if (links[index].groupIndex < groups.count) {
-            NSDictionary *group = groups[links[index].groupIndex];
-            [directions addObject:@{ @"route": route, @"direction": group[@"direction"], @"terminal": group[@"terminal"] }];
+            NSDictionary *group = [groups objectAtIndex:links[index].groupIndex];
+            [directions addObject:@{
+                @"route": route,
+                @"direction": [group objectForKey:@"direction"],
+                @"terminal": [group objectForKey:@"terminal"]
+            }];
         }
     }
     return directions;

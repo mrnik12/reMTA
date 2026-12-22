@@ -22,7 +22,7 @@
         self.boroughLabel.backgroundColor = [UIColor clearColor];
         self.boroughLabel.textColor = [UIColor darkGrayColor];
         self.boroughLabel.highlightedTextColor = [UIColor whiteColor];
-        self.boroughLabel.textAlignment = NSTextAlignmentRight;
+        self.boroughLabel.textAlignment = UITextAlignmentRight;
         [self.contentView addSubview:self.boroughLabel];
     }
     return self;

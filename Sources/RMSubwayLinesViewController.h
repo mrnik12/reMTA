@@ -1,10 +1,10 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
 @class RMTransitLine;
 
 typedef void (^RMTransitLineSelection)(RMTransitLine *line);
 
-@interface RMSubwayLinesViewController : UITableViewController
+@interface RMSubwayLinesViewController : RMTableViewController
 
 - (instancetype)initWithSelection:(RMTransitLineSelection)selection;
 

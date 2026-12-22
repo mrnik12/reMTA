@@ -1,3 +1,4 @@
+#import "RMPlatformUI.h"
 #import "RMMapLocation.h"
 #import <MapKit/MapKit.h>
 #include <math.h>
@@ -13,16 +14,18 @@ const CGFloat RMLocationButtonSize = 44.0;
 
 static UIImage *RMLocationArrow(void)
 {
-    MKUserTrackingBarButtonItem *source = [[MKUserTrackingBarButtonItem alloc] initWithMapView:nil];
-    UIImage *arrow = nil;
-    if ([source respondsToSelector:@selector(_trackingNoneImage)]) {
-        arrow = [source _trackingNoneImage];
-    }
-    if (!arrow && [source respondsToSelector:@selector(_trackingEmptyImage)]) {
-        arrow = [source _trackingEmptyImage];
-    }
-    if (arrow) {
-        return arrow;
+    if (RMUsesIOS6UIKit()) {
+        MKUserTrackingBarButtonItem *source = [[MKUserTrackingBarButtonItem alloc] initWithMapView:nil];
+        UIImage *arrow = nil;
+        if ([source respondsToSelector:@selector(_trackingNoneImage)]) {
+            arrow = [source _trackingNoneImage];
+        }
+        if (!arrow && [source respondsToSelector:@selector(_trackingEmptyImage)]) {
+            arrow = [source _trackingEmptyImage];
+        }
+        if (arrow) {
+            return arrow;
+        }
     }
 
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(18.0, 18.0), NO, 0.0);
@@ -59,7 +62,13 @@ static UIImage *RMLocationButtonFace(UIImage *arrow, BOOL pressed)
     }
     const CGFloat stops[] = {0.0, 0.49, 0.51, 1.0};
     CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-    CGGradientRef gradient = CGGradientCreateWithColorComponents(gray, tones, stops, 4);
+    CGGradientRef gradient;
+    if (RMUsesIOS6UIKit()) {
+        gradient = CGGradientCreateWithColorComponents(gray, tones, stops, 4);
+    } else {
+        const CGFloat legacyTones[] = {pressed ? 0.78 : 1.0, 1.0, pressed ? 0.54 : 0.64, 1.0};
+        gradient = CGGradientCreateWithColorComponents(gray, legacyTones, NULL, 2);
+    }
     CGContextDrawLinearGradient(context, gradient, CGPointMake(0, CGRectGetMinY(face)),
                                 CGPointMake(0, CGRectGetMaxY(face)), 0);
     CGGradientRelease(gradient);
@@ -104,7 +113,13 @@ void RMShowMapLocationMessage(NSString *message)
         cancelButtonTitle:@"OK" otherButtonTitles:nil] show];
 }
 
-static NSString *const RMLocationPermissionMessage = @"Allow reMTA to use your location in Settings under Privacy > Location Services.";
+static NSString *RMLocationPermissionMessage(void)
+{
+    if (RMUsesIOS6UIKit()) {
+        return @"Allow reMTA to use your location in Settings under Privacy > Location Services.";
+    }
+    return @"Allow reMTA to use your location in Settings under Location Services.";
+}
 static NSString *const RMLocationUnavailableMessage = @"Your location is unavailable right now. Tap the arrow to try again.";
 
 @interface RMMapLocationRequest () <CLLocationManagerDelegate>
@@ -123,7 +138,7 @@ static CLLocation *RMLastMapLocation;
     CLAuthorizationStatus status = [CLLocationManager authorizationStatus];
     if (![CLLocationManager locationServicesEnabled] || status == kCLAuthorizationStatusDenied ||
         status == kCLAuthorizationStatusRestricted) {
-        [self finishWithFix:nil message:RMLocationPermissionMessage];
+        [self finishWithFix:nil message:RMLocationPermissionMessage()];
         return;
     }
     if (useCache && status == kCLAuthorizationStatusAuthorized && RMLastMapLocation &&
@@ -179,21 +194,31 @@ static CLLocation *RMLastMapLocation;
     if (status == kCLAuthorizationStatusAuthorized) {
         [self scheduleTimeout];
     } else if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
-        [self finishWithFix:nil message:RMLocationPermissionMessage];
+        [self finishWithFix:nil message:RMLocationPermissionMessage()];
     }
 }
 
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error
 {
     if (manager == _manager && error.code != kCLErrorLocationUnknown) {
-        NSString *message = error.code == kCLErrorDenied ? RMLocationPermissionMessage : RMLocationUnavailableMessage;
+        NSString *message = error.code == kCLErrorDenied ? RMLocationPermissionMessage() : RMLocationUnavailableMessage;
         [self finishWithFix:nil message:message];
     }
 }
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray *)locations
 {
-    CLLocation *fix = [locations lastObject];
+    [self acceptLocation:[locations lastObject] fromManager:manager];
+}
+
+- (void)locationManager:(CLLocationManager *)manager didUpdateToLocation:(CLLocation *)newLocation
+           fromLocation:(CLLocation *)oldLocation
+{
+    [self acceptLocation:newLocation fromManager:manager];
+}
+
+- (void)acceptLocation:(CLLocation *)fix fromManager:(CLLocationManager *)manager
+{
     if (manager != _manager || !fix || fix.horizontalAccuracy < 0.0 || fix.horizontalAccuracy > 2000.0 ||
         fabs([fix.timestamp timeIntervalSinceNow]) > 30.0 || !CLLocationCoordinate2DIsValid(fix.coordinate)) {
         return;

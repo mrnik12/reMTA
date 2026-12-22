@@ -87,6 +87,7 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
 @property (nonatomic) NSUInteger generation;
 @property (nonatomic) BOOL loading;
 @property (nonatomic) BOOL updateFailed;
+@property (nonatomic, strong) UIBarButtonItem *currentStopButton;
 @end
 
 @implementation RMSubwayJourneyViewController
@@ -112,8 +113,7 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
 {
     [super viewDidLoad];
     self.tableView.allowsSelection = NO;
-    self.refreshControl = [[UIRefreshControl alloc] init];
-    [self.refreshControl addTarget:self action:@selector(refreshJourney) forControlEvents:UIControlEventValueChanged];
+    [self setManualRefreshAction:@selector(refreshJourney) enabled:YES];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -131,7 +131,7 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
     self.refreshTimer = nil;
     self.generation++;
     self.loading = NO;
-    [self.refreshControl endRefreshing];
+    [self endManualRefresh];
 }
 
 - (void)refreshTimerFired:(NSTimer *)timer
@@ -167,7 +167,7 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
             [current applyJourney:journey];
         }
         [current updateCurrentStopButton];
-        [current.refreshControl endRefreshing];
+        [current endManualRefresh];
         [current.tableView reloadData];
     }];
 }
@@ -226,13 +226,20 @@ static UILabel *RMStopLabel(UIColor *color, CGFloat size)
 - (void)updateCurrentStopButton
 {
     BOOL hasPosition = [self currentStopIndex] != NSNotFound;
-    if (hasPosition && !self.navigationItem.rightBarButtonItem) {
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Current"
-            style:UIBarButtonItemStyleBordered target:self action:@selector(scrollToCurrentStop)];
-        self.navigationItem.rightBarButtonItem.accessibilityLabel = @"Show current train position";
-    } else if (!hasPosition) {
-        self.navigationItem.rightBarButtonItem = nil;
+    if (hasPosition == (self.currentStopButton != nil)) {
+        return;
     }
+    NSMutableArray *items = [NSMutableArray arrayWithArray:self.navigationItem.rightBarButtonItems ?: @[]];
+    if (hasPosition) {
+        self.currentStopButton = [[UIBarButtonItem alloc] initWithTitle:@"Current"
+            style:UIBarButtonItemStyleBordered target:self action:@selector(scrollToCurrentStop)];
+        self.currentStopButton.accessibilityLabel = @"Show current train position";
+        [items insertObject:self.currentStopButton atIndex:0];
+    } else {
+        [items removeObjectIdenticalTo:self.currentStopButton];
+        self.currentStopButton = nil;
+    }
+    self.navigationItem.rightBarButtonItems = items;
 }
 
 - (void)scrollToCurrentStop

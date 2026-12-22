@@ -83,8 +83,8 @@ static UIImage *RMRouteWarningImage(void)
 - (void)updateAlerts:(NSDictionary *)alertsByLine
 {
     for (NSUInteger index = 0; index < _lines.count; index++) {
-        BOOL showsAlert = alertsByLine[_lines[index]] != nil;
-        UIButton *button = _buttons[index];
+        BOOL showsAlert = [alertsByLine objectForKey:[_lines objectAtIndex:index]] != nil;
+        UIButton *button = [_buttons objectAtIndex:index];
         [button setImage:showsAlert ? RMRouteWarningImage() : nil forState:UIControlStateNormal];
         button.accessibilityValue = showsAlert ? @"Service alerts" : nil;
     }
@@ -101,10 +101,10 @@ static UIImage *RMRouteWarningImage(void)
     CGFloat centerY = floor(self.bounds.size.height / 2.0);
     for (NSUInteger index = 0; index < _lines.count; index++) {
         CGFloat centerX = halfTarget + index * pitch;
-        UIImageView *bullet = _bullets[index];
+        UIImageView *bullet = [_bullets objectAtIndex:index];
         bullet.frame = CGRectMake(centerX - RMRouteBulletSize / 2.0, centerY - RMRouteBulletSize / 2.0,
                                   RMRouteBulletSize, RMRouteBulletSize);
-        UIButton *button = _buttons[index];
+        UIButton *button = [_buttons objectAtIndex:index];
         button.frame = CGRectMake(centerX - halfTarget, centerY - halfTarget,
                                   RMStationRouteTapSize, RMStationRouteTapSize);
     }
@@ -156,9 +156,17 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
     if (self) {
         self.textLabel.font = [UIFont boldSystemFontOfSize:16.0];
         self.textLabel.adjustsFontSizeToFitWidth = YES;
-        self.textLabel.minimumScaleFactor = 0.78;
+        if (RMUsesIOS6UIKit()) {
+            // The OS check guards this iOS 6 UILabel property.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+            self.textLabel.minimumScaleFactor = 0.78;
+#pragma clang diagnostic pop
+        } else {
+            self.textLabel.minimumFontSize = self.textLabel.font.pointSize * 0.78;
+        }
         self.detailTextLabel.font = [UIFont boldSystemFontOfSize:20.0];
-        self.detailTextLabel.textAlignment = NSTextAlignmentRight;
+        self.detailTextLabel.textAlignment = UITextAlignmentRight;
     }
     return self;
 }
@@ -216,17 +224,17 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Favorite"
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:RMFavoriteBarImage(NO)
         style:UIBarButtonItemStyleBordered target:self action:@selector(toggleFavoriteStation)];
     [self updateFavoriteStationButton];
-    self.refreshControl = [[UIRefreshControl alloc] init];
-    [self.refreshControl addTarget:self action:@selector(refreshArrivals) forControlEvents:UIControlEventValueChanged];
+    self.navigationItem.rightBarButtonItem.width = 24.0;
+    [self setManualRefreshAction:@selector(refreshArrivals) enabled:YES];
 }
 
 - (void)updateFavoriteStationButton
 {
     BOOL saved = [RMFavoriteSubwayStations() containsObject:self.station.complexID];
-    self.navigationItem.rightBarButtonItem.title = saved ? @"★" : @"☆";
+    self.navigationItem.rightBarButtonItem.image = RMFavoriteBarImage(saved);
     self.navigationItem.rightBarButtonItem.accessibilityLabel = saved ? @"Remove favorite station" : @"Favorite this station";
 }
 
@@ -252,7 +260,7 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
     self.arrivalTimer = nil;
     self.requestGeneration++;
     self.pendingRequests = 0;
-    [self.refreshControl endRefreshing];
+    [self endManualRefresh];
 }
 
 - (void)refreshArrivals
@@ -294,7 +302,7 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
             }
             current.pendingRequests--;
             if (!current.pendingRequests) {
-                [current.refreshControl endRefreshing];
+                [current endManualRefresh];
             }
             NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
             [current rebuildArrivalGroupsAt:now];
@@ -351,7 +359,11 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
         status = self.pendingRequests && !self.failedFeeds.count ? @"Loading more live arrivals…"
                                                                  : @"Some live arrivals unavailable";
     } else {
-        status = self.pendingRequests ? @"Loading live arrivals…" : @"Live arrivals unavailable. Pull to retry.";
+        if (self.pendingRequests) {
+            status = @"Loading live arrivals…";
+        } else {
+            status = @"Live arrivals unavailable. Pull to retry.";
+        }
     }
     if (![self.arrivalGroups isEqualToArray:groups] || ![self.feedStatus isEqualToString:status]) {
         self.arrivalGroups = groups;
@@ -388,8 +400,8 @@ static NSUInteger RMWholeArrivalMinutes(NSTimeInterval time, NSTimeInterval now)
 
 - (void)showAlertsForLine:(UIButton *)button
 {
-    NSString *line = self.station.lines[button.tag];
-    NSArray *alerts = self.alertsByLine[line];
+    NSString *line = [self.station.lines objectAtIndex:button.tag];
+    NSArray *alerts = [self.alertsByLine objectForKey:line];
     if (self.navigationController.topViewController == self) {
         self.navigationItem.backBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Station"
             style:UIBarButtonItemStylePlain target:nil action:NULL];

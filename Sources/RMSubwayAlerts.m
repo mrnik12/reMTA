@@ -53,7 +53,7 @@ static NSTimeInterval RMAlertServerTime(NSHTTPURLResponse *response)
             formatter.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
             formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
             formatter.dateFormat = @"EEE, dd MMM yyyy HH:mm:ss 'GMT'";
-            NSDate *date = [formatter dateFromString:RMAlertString(headers[header]) ?: @""];
+            NSDate *date = [formatter dateFromString:RMAlertString([headers objectForKey:header]) ?: @""];
             if (date) {
                 return [date timeIntervalSince1970];
             }
@@ -65,10 +65,10 @@ static NSTimeInterval RMAlertServerTime(NSHTTPURLResponse *response)
 
 static NSString *RMAlertEnglishText(id value)
 {
-    for (id item in RMAlertArray(RMAlertDictionary(value)[@"translation"])) {
+    for (id item in RMAlertArray([RMAlertDictionary(value) objectForKey:@"translation"])) {
         NSDictionary *translation = RMAlertDictionary(item);
-        if ([translation[@"language"] isEqual:@"en"]) {
-            return [RMAlertString(translation[@"text"])
+        if ([[translation objectForKey:@"language"] isEqual:@"en"]) {
+            return [RMAlertString([translation objectForKey:@"text"])
                 stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         }
     }
@@ -90,41 +90,43 @@ static BOOL RMAlertChangesBoardingOrRoute(NSString *category)
     return NO;
 }
 
-static NSArray *RMDecodeAlerts(NSArray *entities, BOOL busOnly)
+static NSArray *RMDecodeAlerts(NSArray *entities, BOOL combined, BOOL bus)
 {
     NSMutableArray *alerts = [NSMutableArray array];
     for (id item in entities) {
         NSDictionary *entity = RMAlertDictionary(item);
-        NSDictionary *value = RMAlertDictionary(entity[@"alert"]);
-        NSArray *selectors = RMAlertArray(value[@"informed_entity"]);
-        if (busOnly) {
-            BOOL hasBusSelector = NO;
+        NSDictionary *value = RMAlertDictionary([entity objectForKey:@"alert"]);
+        NSArray *selectors = RMAlertArray([value objectForKey:@"informed_entity"]);
+        if (combined) {
+            BOOL hasMatchingAgency = NO;
             for (id item in selectors) {
-                NSString *agency = RMAlertDictionary(item)[@"agency_id"];
-                if ([agency isEqual:@"MTA NYCT"] || [agency isEqual:@"MTABC"]) {
-                    hasBusSelector = YES;
+                NSString *agency = [RMAlertDictionary(item) objectForKey:@"agency_id"];
+                BOOL matches = bus ? ([agency isEqual:@"MTA NYCT"] || [agency isEqual:@"MTABC"])
+                                   : [agency isEqual:@"MTASBWY"];
+                if (matches) {
+                    hasMatchingAgency = YES;
                     break;
                 }
             }
-            if (!hasBusSelector) {
+            if (!hasMatchingAgency) {
                 continue;
             }
         }
-        NSString *headline = RMAlertEnglishText(value[@"header_text"]);
+        NSString *headline = RMAlertEnglishText([value objectForKey:@"header_text"]);
         if (!headline.length) {
             continue;
         }
-        NSDictionary *metadata = RMAlertDictionary(value[@"transit_realtime.mercury_alert"]);
+        NSDictionary *metadata = RMAlertDictionary([value objectForKey:@"transit_realtime.mercury_alert"]);
         RMSubwayAlert *alert = [[RMSubwayAlert alloc] init];
-        alert.category = RMAlertString(metadata[@"alert_type"]);
+        alert.category = RMAlertString([metadata objectForKey:@"alert_type"]);
         alert.changesBoardingOrRoute = RMAlertChangesBoardingOrRoute(alert.category);
         alert.headline = headline;
-        alert.details = RMAlertEnglishText(value[@"description_text"]);
-        alert.schedule = RMAlertEnglishText(metadata[@"human_readable_active_period"]);
-        alert.postedAt = RMAlertTime(metadata[@"created_at"]);
-        alert.updatedAt = RMAlertTime(metadata[@"updated_at"]);
-        alert.advanceNotice = MAX(0.0, RMAlertTime(metadata[@"display_before_active"]));
-        alert.periods = RMAlertArray(value[@"active_period"]);
+        alert.details = RMAlertEnglishText([value objectForKey:@"description_text"]);
+        alert.schedule = RMAlertEnglishText([metadata objectForKey:@"human_readable_active_period"]);
+        alert.postedAt = RMAlertTime([metadata objectForKey:@"created_at"]);
+        alert.updatedAt = RMAlertTime([metadata objectForKey:@"updated_at"]);
+        alert.advanceNotice = MAX(0.0, RMAlertTime([metadata objectForKey:@"display_before_active"]));
+        alert.periods = RMAlertArray([value objectForKey:@"active_period"]);
         alert.selectors = selectors;
         [alerts addObject:alert];
     }
@@ -141,8 +143,8 @@ static BOOL RMAlertIsVisible(RMSubwayAlert *alert, NSTimeInterval now, BOOL incl
         if (!period) {
             continue;
         }
-        NSTimeInterval start = RMAlertTime(period[@"start"]);
-        NSTimeInterval end = RMAlertTime(period[@"end"]);
+        NSTimeInterval start = RMAlertTime([period objectForKey:@"start"]);
+        NSTimeInterval end = RMAlertTime([period objectForKey:@"end"]);
         NSTimeInterval displayStart = start - (includeAdvance ? alert.advanceNotice : 0.0);
         if (displayStart <= now && (!end || now < end)) {
             return YES;
@@ -166,8 +168,8 @@ static NSString *RMAlertStationLine(NSString *route, RMSubwayStation *station)
         // These shuttles share an S bullet but serve different stations.
         BOOL servesStation = NO;
         for (NSDictionary *pattern in RMSubwayTripPatterns(route)) {
-            for (NSString *stop in pattern[@"stops"]) {
-                if (station.platformDirections[stop]) {
+            for (NSString *stop in [pattern objectForKey:@"stops"]) {
+                if ([station.platformDirections objectForKey:stop]) {
                     servesStation = YES;
                     break;
                 }
@@ -187,8 +189,8 @@ static NSString *RMAlertStationLine(NSString *route, RMSubwayStation *station)
     if ([route isEqualToString:@"6X"] || [route isEqualToString:@"7X"] || [route isEqualToString:@"FX"]) {
         // An express-only alert should not appear at a local-only stop.
         for (NSDictionary *pattern in RMSubwayTripPatterns(route)) {
-            for (NSString *stop in pattern[@"stops"]) {
-                if (station.platformDirections[stop]) {
+            for (NSString *stop in [pattern objectForKey:@"stops"]) {
+                if ([station.platformDirections objectForKey:stop]) {
                     return [route substringToIndex:1];
                 }
             }
@@ -200,7 +202,7 @@ static NSString *RMAlertStationLine(NSString *route, RMSubwayStation *station)
 static BOOL RMAlertRouteServesStop(NSString *route, NSString *stop)
 {
     for (NSDictionary *pattern in RMSubwayTripPatterns(route)) {
-        for (NSString *platform in pattern[@"stops"]) {
+        for (NSString *platform in [pattern objectForKey:@"stops"]) {
             if ([platform isEqualToString:stop] ||
                 (platform.length == stop.length + 1 && [platform hasPrefix:stop])) {
                 return YES;
@@ -212,8 +214,8 @@ static BOOL RMAlertRouteServesStop(NSString *route, NSString *stop)
 
 static void RMAddAlertRoutes(NSMutableSet *matches, NSDictionary *selector, NSSet *routeIDs)
 {
-    NSString *route = RMAlertString(selector[@"route_id"]);
-    NSString *stop = RMAlertString(selector[@"stop_id"]);
+    NSString *route = RMAlertString([selector objectForKey:@"route_id"]);
+    NSString *stop = RMAlertString([selector objectForKey:@"stop_id"]);
     if ([route isEqualToString:@"SIR"]) {
         route = @"SI";
     }
@@ -252,8 +254,8 @@ static NSDictionary *RMIndexAlerts(NSArray *alerts, RMSubwayStation *station, BO
         for (id item in alert.selectors) {
             NSDictionary *selector = RMAlertDictionary(item);
             if (bus) {
-                NSString *agency = RMAlertString(selector[@"agency_id"]);
-                NSString *route = RMAlertString(selector[@"route_id"]);
+                NSString *agency = RMAlertString([selector objectForKey:@"agency_id"]);
+                NSString *route = RMAlertString([selector objectForKey:@"route_id"]);
                 if (agency.length && route.length) {
                     NSString *routeID = [routeIDs containsObject:route] ? route :
                         [NSString stringWithFormat:@"%@_%@", agency, route];
@@ -263,18 +265,18 @@ static NSDictionary *RMIndexAlerts(NSArray *alerts, RMSubwayStation *station, BO
                 }
                 continue;
             }
-            if (![selector[@"agency_id"] isEqual:@"MTASBWY"]) {
+            if (![[selector objectForKey:@"agency_id"] isEqual:@"MTASBWY"]) {
                 continue;
             }
             if (!station) {
                 RMAddAlertRoutes(matchedLines, selector, routeIDs);
                 continue;
             }
-            NSString *stop = RMAlertString(selector[@"stop_id"]);
+            NSString *stop = RMAlertString([selector objectForKey:@"stop_id"]);
             if (stop.length && !RMSubwayStationContainsStop(station, stop)) {
                 continue;
             }
-            NSString *route = RMAlertString(selector[@"route_id"]);
+            NSString *route = RMAlertString([selector objectForKey:@"route_id"]);
             if (!route.length && stop.length) {
                 [matchedLines addObjectsFromArray:station.lines];
             } else {
@@ -285,10 +287,10 @@ static NSDictionary *RMIndexAlerts(NSArray *alerts, RMSubwayStation *station, BO
             }
         }
         for (NSString *line in matchedLines) {
-            NSMutableArray *lineAlerts = byLine[line];
+            NSMutableArray *lineAlerts = [byLine objectForKey:line];
             if (!lineAlerts) {
                 lineAlerts = [NSMutableArray array];
-                byLine[line] = lineAlerts;
+                [byLine setObject:lineAlerts forKey:line];
             }
             [lineAlerts addObject:alert];
         }
@@ -340,16 +342,17 @@ static void RMFetchAlertFeed(NSString *feedName, BOOL bus, void (^completion)(NS
             [response.URL.scheme isEqualToString:@"https"] && [response.URL.host isEqualToString:url.host];
         NSDictionary *feed = valid ? RMAlertDictionary([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]) : nil;
         NSTimeInterval serverTime = valid ? RMAlertServerTime((NSHTTPURLResponse *)response) : 0.0;
-        NSTimeInterval timestamp = RMAlertTime(RMAlertDictionary(feed[@"header"])[@"timestamp"]);
+        NSTimeInterval timestamp = RMAlertTime([RMAlertDictionary([feed objectForKey:@"header"]) objectForKey:@"timestamp"]);
         NSTimeInterval age = serverTime - timestamp;
-        id entities = feed[@"entity"];
+        id entities = [feed objectForKey:@"entity"];
         NSArray *alerts = nil;
+        BOOL combined = [feedName isEqualToString:@"all-alerts.json"];
         if (timestamp > 0.0 && age < RMAlertMaximumFeedAge && age >= -60.0 &&
             [entities isKindOfClass:[NSArray class]]) {
-            alerts = RMDecodeAlerts(entities, [feedName isEqualToString:@"all-alerts.json"]);
+            alerts = RMDecodeAlerts(entities, combined, bus);
         }
-        if (!alerts && [feedName isEqualToString:@"bus-alerts.json"]) {
-            RMFetchAlertFeed(@"all-alerts.json", YES, completion);
+        if (!alerts && !combined) {
+            RMFetchAlertFeed(@"all-alerts.json", bus, completion);
         } else {
             completion(alerts, timestamp, serverTime);
         }

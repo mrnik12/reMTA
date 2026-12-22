@@ -1,8 +1,8 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
 @class RMSubwayStation;
 
-@interface RMStationDetailsViewController : UITableViewController
+@interface RMStationDetailsViewController : RMTableViewController
 
 - (instancetype)initWithStation:(RMSubwayStation *)station;
 

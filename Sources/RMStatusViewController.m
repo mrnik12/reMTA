@@ -1,4 +1,5 @@
 #import "RMStatusViewController.h"
+#import <QuartzCore/QuartzCore.h>
 #import "RMBusRoutes.h"
 #import "RMRouteBulletsView.h"
 #import "RMRouteFavorites.h"
@@ -58,6 +59,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
 
 @interface RMStatusViewController ()
 @property (nonatomic, strong) UISegmentedControl *segments;
+@property (nonatomic) NSInteger selectedStatusSegment;
 @property (nonatomic, copy) NSArray *subwayLines;
 @property (nonatomic, copy) NSArray *subwayColorGroups;
 @property (nonatomic, copy) NSArray *busRoutes;
@@ -73,6 +75,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     self = [super initWithStyle:UITableViewStyleGrouped];
     if (self) {
         self.title = @"Status";
+        self.selectedStatusSegment = RMStatusSubway;
         self.subwayAlerts = [[RMStatusAlertState alloc] init];
         self.busAlerts = [[RMStatusAlertState alloc] init];
     }
@@ -85,8 +88,16 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     self.tableView.rowHeight = 48.0;
     self.segments = [[UISegmentedControl alloc] initWithItems:@[@"Favorites", @"Subway", @"Bus"]];
     self.segments.segmentedControlStyle = UISegmentedControlStyleBar;
+    if (!RMUsesIOS6UIKit()) {
+        self.segments.tintColor = RMBrushedBarButtonTint();
+        CALayer *control = self.segments.layer;
+        control.shadowColor = [UIColor blackColor].CGColor;
+        control.shadowOpacity = 0.16;
+        control.shadowOffset = CGSizeMake(0.0, 0.5);
+        control.shadowRadius = 0.65;
+    }
     self.segments.frame = CGRectMake(0.0, 0.0, 292.0, 30.0);
-    self.segments.selectedSegmentIndex = RMStatusSubway;
+    self.segments.selectedSegmentIndex = self.selectedStatusSegment;
     [self.segments addTarget:self action:@selector(changeSegment) forControlEvents:UIControlEventValueChanged];
     self.navigationItem.titleView = self.segments;
 }
@@ -106,6 +117,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
 
 - (void)changeSegment
 {
+    self.selectedStatusSegment = self.segments.selectedSegmentIndex;
     [self stopRefreshing];
     [self updateVisibleRoutes];
     [self.tableView setContentOffset:CGPointMake(0.0, -self.tableView.contentInset.top) animated:NO];
@@ -151,10 +163,10 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     NSMutableDictionary *groupsByColor = [NSMutableDictionary dictionary];
     for (RMTransitLine *line in lines) {
         NSNumber *color = @(line.colorIndex);
-        NSMutableArray *group = groupsByColor[color];
+        NSMutableArray *group = [groupsByColor objectForKey:color];
         if (!group) {
             group = [NSMutableArray array];
-            groupsByColor[color] = group;
+            [groupsByColor setObject:group forKey:color];
             [groups addObject:group];
         }
         [group addObject:line];
@@ -162,12 +174,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     self.subwayColorGroups = groups;
     self.busRoutes = routes;
     BOOL hasRoutes = lines.count || routes.count;
-    if (hasRoutes && !self.refreshControl) {
-        self.refreshControl = [[UIRefreshControl alloc] init];
-        [self.refreshControl addTarget:self action:@selector(refreshAlerts) forControlEvents:UIControlEventValueChanged];
-    } else if (!hasRoutes) {
-        self.refreshControl = nil;
-    }
+    [self setManualRefreshAction:@selector(refreshAlerts) enabled:hasRoutes];
     [self.tableView reloadData];
 }
 
@@ -185,7 +192,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
 {
     [self.refreshTimer invalidate];
     self.refreshTimer = nil;
-    [self.refreshControl endRefreshing];
+    [self endManualRefresh];
 }
 
 - (void)refreshAlerts
@@ -217,12 +224,12 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
         state.loading = NO;
         state.finishedLoading = YES;
         state.alertsByRoute = alertsByRoute;
-        if (changed && (bus ? current.busRoutes.count : current.subwayLines.count)) {
+        if (changed && [current isViewLoaded] && (bus ? current.busRoutes.count : current.subwayLines.count)) {
             [current.tableView reloadData];
         }
         if ((!current.subwayLines.count || !current.subwayAlerts.loading) &&
             (!current.busRoutes.count || !current.busAlerts.loading)) {
-            [current.refreshControl endRefreshing];
+            [current endManualRefresh];
         }
     };
     if (bus) {
@@ -252,7 +259,7 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     if ([self isBusSection:section]) {
         return self.busRoutes;
     }
-    return (NSUInteger)section < self.subwayColorGroups.count ? self.subwayColorGroups[section] : nil;
+    return (NSUInteger)section < self.subwayColorGroups.count ? [self.subwayColorGroups objectAtIndex:section] : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
@@ -298,19 +305,19 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     NSString *name;
     UIImage *image = nil;
     if (bus) {
-        RMBusRoute *route = routes[indexPath.row];
+        RMBusRoute *route = [routes objectAtIndex:indexPath.row];
         routeID = route.routeID;
         code = route.code;
         name = route.name;
         image = RMBusRouteBadgeImage(route);
     } else {
-        RMTransitLine *line = routes[indexPath.row];
+        RMTransitLine *line = [routes objectAtIndex:indexPath.row];
         routeID = line.routeID;
         code = line.bullet;
         name = line.name;
         image = RMRouteBulletImage(code);
     }
-    NSUInteger count = [state.alertsByRoute[routeID] count];
+    NSUInteger count = [[state.alertsByRoute objectForKey:routeID] count];
     NSString *status = @"No current alerts";
     if (!state.alertsByRoute) {
         status = state.finishedLoading ? @"Alerts unavailable" : @"Checking alerts…";
@@ -338,14 +345,14 @@ typedef NS_ENUM(NSInteger, RMStatusSegment) {
     }
     RMStatusRouteAlertViewController *details;
     if ([self isBusSection:indexPath.section]) {
-        RMBusRoute *route = routes[indexPath.row];
+        RMBusRoute *route = [routes objectAtIndex:indexPath.row];
         details = [[RMStatusRouteAlertViewController alloc] initWithBusRoute:route
-            alerts:self.busAlerts.alertsByRoute[route.routeID]];
+            alerts:[self.busAlerts.alertsByRoute objectForKey:route.routeID]];
         details.favoriteID = RMBusFavoriteID(route.routeID);
     } else {
-        RMTransitLine *line = routes[indexPath.row];
+        RMTransitLine *line = [routes objectAtIndex:indexPath.row];
         details = [[RMStatusRouteAlertViewController alloc] initWithTransitLine:line
-            alerts:self.subwayAlerts.alertsByRoute[line.routeID]];
+            alerts:[self.subwayAlerts.alertsByRoute objectForKey:line.routeID]];
         details.favoriteID = RMSubwayFavoriteID(line.routeID);
     }
     [self.navigationController pushViewController:details animated:YES];

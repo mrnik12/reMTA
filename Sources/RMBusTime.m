@@ -75,7 +75,7 @@ static NSString *RMBusText(id value)
     }
     NSDictionary *wrapped = RMBusDictionary(value);
     if (wrapped) {
-        return RMBusText(wrapped[@"value"]);
+        return RMBusText([wrapped objectForKey:@"value"]);
     }
     for (id part in RMBusArray(value)) {
         text = RMBusText(part);
@@ -114,8 +114,8 @@ static NSDate *RMBusDate(id value, NSDateFormatter *formatter)
 static NSArray *RMDecodeBusArrivals(NSData *data, NSString *routeID, NSTimeInterval age)
 {
     NSDictionary *response = RMBusDictionary([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL]);
-    NSDictionary *service = RMBusDictionary(RMBusDictionary(response[@"Siri"])[@"ServiceDelivery"]);
-    NSArray *deliveries = RMBusArray(service[@"StopMonitoringDelivery"]);
+    NSDictionary *service = RMBusDictionary([RMBusDictionary([response objectForKey:@"Siri"]) objectForKey:@"ServiceDelivery"]);
+    NSArray *deliveries = RMBusArray([service objectForKey:@"StopMonitoringDelivery"]);
     if (!deliveries.count) {
         return nil;
     }
@@ -125,44 +125,44 @@ static NSArray *RMDecodeBusArrivals(NSData *data, NSString *routeID, NSTimeInter
     NSMutableArray *arrivals = [NSMutableArray array];
     for (id value in deliveries) {
         NSDictionary *delivery = RMBusDictionary(value);
-        id status = delivery[@"Status"];
+        id status = [delivery objectForKey:@"Status"];
         if (!delivery || (status && [status respondsToSelector:@selector(boolValue)] && ![status boolValue]) ||
-            delivery[@"ErrorCondition"]) {
+            [delivery objectForKey:@"ErrorCondition"]) {
             return nil;
         }
-        NSDate *now = RMBusDate(delivery[@"ResponseTimestamp"], formatter) ?: RMBusDate(service[@"ResponseTimestamp"], formatter);
+        NSDate *now = RMBusDate([delivery objectForKey:@"ResponseTimestamp"], formatter) ?: RMBusDate([service objectForKey:@"ResponseTimestamp"], formatter);
         if (!now) {
             return nil;
         }
-        NSDate *validUntil = RMBusDate(delivery[@"ValidUntil"], formatter);
+        NSDate *validUntil = RMBusDate([delivery objectForKey:@"ValidUntil"], formatter);
         if (validUntil && [validUntil timeIntervalSinceDate:now] < age) {
             return nil;
         }
-        for (id item in RMBusArray(delivery[@"MonitoredStopVisit"])) {
+        for (id item in RMBusArray([delivery objectForKey:@"MonitoredStopVisit"])) {
             NSDictionary *visit = RMBusDictionary(item);
-            NSDictionary *journey = RMBusDictionary(visit[@"MonitoredVehicleJourney"]);
-            NSDictionary *call = RMBusDictionary(journey[@"MonitoredCall"]);
-            if (!call || ![RMBusString(journey[@"LineRef"]) isEqualToString:routeID]) {
+            NSDictionary *journey = RMBusDictionary([visit objectForKey:@"MonitoredVehicleJourney"]);
+            NSDictionary *call = RMBusDictionary([journey objectForKey:@"MonitoredCall"]);
+            if (!call || ![RMBusString([journey objectForKey:@"LineRef"]) isEqualToString:routeID]) {
                 continue;
             }
-            NSString *progress = RMBusString(journey[@"ProgressStatus"]);
-            NSDate *lastSeen = RMBusDate(visit[@"RecordedAtTime"], formatter);
+            NSString *progress = RMBusString([journey objectForKey:@"ProgressStatus"]);
+            NSDate *lastSeen = RMBusDate([visit objectForKey:@"RecordedAtTime"], formatter);
             if ((progress.length && [progress rangeOfString:@"spooking" options:NSCaseInsensitiveSearch].location != NSNotFound) ||
                 (lastSeen && [now timeIntervalSinceDate:lastSeen] > 300.0)) {
                 continue;
             }
-            NSDate *expected = RMBusDate(call[@"ExpectedArrivalTime"], formatter) ?: RMBusDate(call[@"ExpectedDepartureTime"], formatter);
+            NSDate *expected = RMBusDate([call objectForKey:@"ExpectedArrivalTime"], formatter) ?: RMBusDate([call objectForKey:@"ExpectedDepartureTime"], formatter);
             NSTimeInterval seconds = expected ? [expected timeIntervalSinceDate:now] - age : INFINITY;
-            NSDictionary *distance = RMBusDictionary(RMBusDictionary(call[@"Extensions"])[@"Distances"]);
-            NSString *presentableDistance = RMBusText(distance[@"PresentableDistance"]);
+            NSDictionary *distance = RMBusDictionary([RMBusDictionary([call objectForKey:@"Extensions"]) objectForKey:@"Distances"]);
+            NSString *presentableDistance = RMBusText([distance objectForKey:@"PresentableDistance"]);
             if (seconds < -45.0 || (!expected && !presentableDistance.length)) {
                 continue;
             }
             RMBusArrival *bus = [[RMBusArrival alloc] init];
-            bus.destination = RMBusText(journey[@"DestinationName"]);
+            bus.destination = RMBusText([journey objectForKey:@"DestinationName"]);
             bus.distance = presentableDistance;
             bus.secondsAtReceipt = seconds;
-            bus.vehicleID = RMBusString(journey[@"VehicleRef"]);
+            bus.vehicleID = RMBusString([journey objectForKey:@"VehicleRef"]);
             [arrivals addObject:bus];
         }
     }
@@ -207,7 +207,7 @@ static NSTimeInterval RMBusRelayAge(NSHTTPURLResponse *response)
     NSDictionary *headers = [response allHeaderFields];
     for (NSString *header in headers) {
         if ([header caseInsensitiveCompare:@"X-ReMTA-Feed-Age"] == NSOrderedSame) {
-            NSScanner *scanner = [NSScanner scannerWithString:RMBusString(headers[header]) ?: @""];
+            NSScanner *scanner = [NSScanner scannerWithString:RMBusString([headers objectForKey:header]) ?: @""];
             NSInteger age;
             if ([scanner scanInteger:&age] && [scanner isAtEnd] && age >= 0 && age < 15) {
                 return age;

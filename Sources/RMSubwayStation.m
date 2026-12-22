@@ -142,7 +142,7 @@ NSString *RMSubwayStopName(NSString *stopID)
 
 BOOL RMSubwayStationContainsStop(RMSubwayStation *station, NSString *stopID)
 {
-    NSString *complex = RMCatalog()[@"complexForStop"][stopID];
+    NSString *complex = [[RMCatalog() objectForKey:@"complexForStop"] objectForKey:stopID];
     return [station.complexID isEqualToString:complex];
 }
 

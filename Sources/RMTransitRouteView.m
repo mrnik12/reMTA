@@ -300,7 +300,7 @@ static float RMBusColorVisibility(double scale)
     NSUInteger count = routes.count + (self.busRoute ? 1 : 0);
     for (NSUInteger i = 0; i < count; i++) {
         BOOL highlighted = i == routes.count;
-        RMBusRoute *route = highlighted ? self.busRoute : routes[i];
+        RMBusRoute *route = highlighted ? self.busRoute : [routes objectAtIndex:i];
         RMBusMapRange range = RMBusMapRouteRange(route);
         if (!range.count || !MKMapRectIntersectsRect(range.bounds, _viewport) ||
             (!highlighted && route == self.busRoute)) {

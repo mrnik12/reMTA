@@ -1,5 +1,5 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
-@interface RMBusViewController : UIViewController
+@interface RMBusViewController : RMViewController
 - (instancetype)init;
 @end

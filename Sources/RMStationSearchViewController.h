@@ -1,4 +1,4 @@
-#import <UIKit/UIKit.h>
+#import "RMPlatformUI.h"
 
-@interface RMStationSearchViewController : UITableViewController
+@interface RMStationSearchViewController : RMTableViewController
 @end
